@@ -139,7 +139,11 @@
         "parts_count": { "$ref": "#/$defs/count" },
         "parts": { "type": "array", "items": { "$ref": "#/$defs/part" } },
         "entries_total": { "$ref": "#/$defs/count" },
-        "sidecars_total": { "$ref": "#/$defs/count" }
+        "sidecars_total": { "$ref": "#/$defs/count" },
+        "other_series_parts": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1, "pattern": "^[^/\\\\]+$" }
+        }
       }
     },
     "source_full": {
@@ -149,6 +153,7 @@
       "properties": {
         "name": false,
         "export_stamp": false,
+        "other_series_parts": false,
         "parts": { "items": { "properties": { "name": false, "size_bytes": false } } }
       }
     },

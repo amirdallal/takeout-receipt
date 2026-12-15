@@ -94,7 +94,7 @@ func summary(w io.Writer, r *receipt.Receipt) {
 			fmt.Fprintf(w, "  %-44s %d\n", label+":", n[i])
 		}
 	}
-	checks(w, r.Checks)
+	checks(w, r)
 	missing(w, r.Items)
 }
 
@@ -110,12 +110,13 @@ var bucketLabels = [render.Buckets]string{
 	"not checked",
 }
 
-func checks(w io.Writer, cs []receipt.Check) {
+func checks(w io.Writer, r *receipt.Receipt) {
+	cs := r.Checks
 	var lines []string
 	for _, order := range []receipt.CheckStatus{receipt.CheckFail, receipt.CheckWarn} {
 		for _, c := range cs {
 			if c.Status == order {
-				lines = append(lines, checkText(c))
+				lines = append(lines, checkText(c)+render.CheckNote(r, c))
 			}
 		}
 	}
@@ -184,10 +185,17 @@ func missing(w io.Writer, items []receipt.Item) {
 	for _, it := range items {
 		for _, c := range it.Components {
 			p, why := render.Visible(c.Path), render.Visible(c.Match.Reason)
+			if c.Role == receipt.RoleMotion {
+				// A Live or Motion Photo whose video is missing says so (TKR-F2 hand-over).
+				p += " (the motion video)"
+			}
 			switch {
 			case c.Status == receipt.StatusLost:
 				lines = append(lines, "not found:        "+p)
 			case c.Status == receipt.StatusError:
+				if t := c.Match.Target; t != nil && t.Path != "" {
+					why += "; in your folder: " + render.Visible(t.Path)
+				}
 				lines = append(lines, "could not read:   "+p+" ("+why+")")
 			case c.Status == receipt.StatusSkipped:
 				lines = append(lines, "skipped:          "+p+" ("+why+")")

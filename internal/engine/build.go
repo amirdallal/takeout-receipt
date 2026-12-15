@@ -118,6 +118,11 @@ func (b *builder) source() receipt.Source {
 		s.Name = b.desc.Name
 	}
 	s.ExportStamp = b.desc.ExportStamp
+	for _, n := range b.desc.OtherSeriesParts {
+		if safeName.MatchString(n) {
+			s.OtherSeriesParts = append(s.OtherSeriesParts, n)
+		}
+	}
 	for _, p := range b.parts {
 		st := receipt.PartRead
 		if !p.Readable {

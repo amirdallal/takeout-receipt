@@ -33,7 +33,9 @@ func canaryReceipt(t *testing.T) *receipt.Receipt {
 	}
 	r.Target = receipt.Target{Kind: "canarykind", Name: "canarytarget", ServerVersion: "canaryserver",
 		Capabilities: []string{"bytes", "canary_cap"}, AssetsTotal: 40}
-	r.Checks = append(r.Checks, receipt.Check{ID: "canary.check", Status: receipt.CheckPass, Detail: "canary_detail"})
+	r.Checks = append(r.Checks, receipt.Check{ID: "canary.check", Status: receipt.CheckPass, Detail: "canary_detail"},
+		receipt.Check{ID: checkOtherSeries, Status: receipt.CheckFail, Observed: ptr[int64](1), Detail: "other_series_not_read"})
+	r.Source.OtherSeriesParts = []string{"canaryseries-001.zip"}
 	taken := time.Date(2029, 9, 9, 9, 9, 9, 0, time.UTC)
 	for i := range r.Items {
 		it := &r.Items[i]
@@ -102,7 +104,7 @@ func TestA39ShareCanaries(t *testing.T) {
 	}
 	// The full report does show them, so the canaries are wired to fields that render.
 	fullPage := renderHTML(t, full, Options{})
-	for _, want := range []string{"canarypath", "canarytarget", "c4a7e1d0", "2034"} {
+	for _, want := range []string{"canarypath", "canarytarget", "c4a7e1d0", "2034", "Not read: canaryseries-001.zip"} {
 		if !strings.Contains(fullPage, want) {
 			t.Errorf("full report lacks %q: the canary proves nothing", want)
 		}
@@ -191,5 +193,18 @@ func TestA33SortAttentionScales(t *testing.T) {
 	}
 	if rows[0].Name != "l0" || rows[n-1].Name != fmt.Sprint("l", n-1) || rows[n].Name != "r0" {
 		t.Fatalf("order wrong or unstable: %q %q %q", rows[0].Name, rows[n-1].Name, rows[n].Name)
+	}
+}
+
+// B-6 (TKR-F3 hand-over): an error row whose target file could not be read names that file.
+func TestB6ErrorRowNamesTargetFile(t *testing.T) {
+	r := allFound(t)
+	c := comp(receipt.RolePrimary, receipt.StatusError, receipt.LevelNone, "target_lookup_failed", "IMG_0009.jpg", 900)
+	c.Match.Target = &receipt.TargetRef{Ref: "f99", Path: "2019/broken.jpg", State: receipt.StateActive}
+	r.Items[0].Components = []receipt.Component{c}
+	receipt.Derive(r)
+	out := renderHTML(t, r, Options{})
+	if !strings.Contains(out, "The file in your folder that could not be read: 2019/broken.jpg") {
+		t.Error("error row does not name the unreadable file in the folder")
 	}
 }

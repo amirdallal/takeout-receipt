@@ -151,3 +151,20 @@ func wasWere(n int64) string {
 	}
 	return "were"
 }
+
+// CheckNote is what a check's text adds from the rest of the receipt: the names of the zip
+// parts of another series that were not read (review B, F-1). It is "" for every other check,
+// and for a shareable copy, which carries no names. Names are made visible.
+func CheckNote(r *receipt.Receipt, c receipt.Check) string {
+	if c.ID != checkOtherSeries || c.Status == receipt.CheckPass || len(r.Source.OtherSeriesParts) == 0 {
+		return ""
+	}
+	const limit = 10
+	names := r.Source.OtherSeriesParts
+	more := ""
+	if len(names) > limit {
+		more = sprintf(" and %d more", len(names)-limit)
+		names = names[:limit]
+	}
+	return " Not read: " + visible(strings.Join(names, ", ")) + more + "."
+}

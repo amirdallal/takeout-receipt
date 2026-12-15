@@ -41,6 +41,7 @@ func Redact(r *Receipt) *Receipt {
 
 	out.Source.Name = ""
 	out.Source.ExportStamp = ""
+	out.Source.OtherSeriesParts = nil
 	out.Source.Parts = make([]Part, len(r.Source.Parts))
 	for i, p := range r.Source.Parts {
 		out.Source.Parts[i] = Part{Number: p.Number, Status: p.Status}

@@ -145,3 +145,23 @@ func TestA5TerminalListsMissingBeforeProbable(t *testing.T) {
 		t.Fatalf("the missing file is hidden behind the cap:\n%s", b.String())
 	}
 }
+
+// B-3, B-6 (TKR-F2/F3 hand-over): the terminal names a missing motion video as such, and an
+// unreadable target file on an error row.
+func TestB3TerminalNamesMotionVideoAndTargetFile(t *testing.T) {
+	bad := tcomp(receipt.RolePrimary, receipt.StatusError, receipt.LevelNone, "target_lookup_failed", "b.jpg")
+	bad.Match.Target = &receipt.TargetRef{Ref: "x", Path: "2019/broken.jpg", State: receipt.StateActive}
+	items := []receipt.Item{
+		{ID: "i1", Kind: "live_photo", Components: []receipt.Component{
+			tcomp(receipt.RolePrimary, receipt.StatusMatched, receipt.LevelExact, "same_bytes", "IMG_1.HEIC"),
+			tcomp(receipt.RoleMotion, receipt.StatusLost, receipt.LevelNone, "not_found", "IMG_1.MOV")}},
+		{ID: "i2", Kind: "photo", Components: []receipt.Component{bad}},
+	}
+	var b bytes.Buffer
+	missing(&b, items)
+	for _, want := range []string{"IMG_1.MOV (the motion video)", "in your folder: 2019/broken.jpg"} {
+		if !strings.Contains(b.String(), want) {
+			t.Errorf("terminal lacks %q:\n%s", want, b.String())
+		}
+	}
+}

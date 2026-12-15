@@ -23,6 +23,7 @@ import (
 	"os"
 	"os/signal"
 	"runtime"
+	"time"
 
 	"github.com/amirdallal/takeout-receipt/internal/buildinfo"
 	"github.com/amirdallal/takeout-receipt/internal/engine"
@@ -167,11 +168,15 @@ func runCheck(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 	if r == nil {
 		return exitIncomplete
 	}
+	// The outputs are written even after Ctrl-C, so a stopped run leaves its incomplete receipt
+	// and report (review A, F-35); a second bound keeps a stuck write from hanging the tool.
+	wctx, wcancel := context.WithTimeout(context.WithoutCancel(ctx), writeTimeout)
+	defer wcancel()
 	if werr := writeReceipt(f.out, r); werr != nil {
 		fmt.Fprintf(stderr, "takeout-receipt: writing the receipt: %v\n", werr)
 		return exitIncomplete
 	}
-	if werr := writeHTML(ctx, f.html, r); werr != nil {
+	if werr := writeHTML(wctx, f.html, r); werr != nil {
 		fmt.Fprintf(stderr, "takeout-receipt: writing the report: %v\n", werr)
 		return exitIncomplete
 	}
@@ -184,7 +189,7 @@ func runCheck(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 			fmt.Fprintf(stderr, "takeout-receipt: writing the shareable copy: %v\n", werr)
 			return exitIncomplete
 		}
-		if werr := writeHTML(ctx, sh, shared); werr != nil {
+		if werr := writeHTML(wctx, sh, shared); werr != nil {
 			fmt.Fprintf(stderr, "takeout-receipt: writing the shareable report: %v\n", werr)
 			return exitIncomplete
 		}
@@ -192,6 +197,9 @@ func runCheck(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 	}
 	return exitCode(r.Verdict.Outcome)
 }
+
+// writeTimeout bounds writing the outputs once the run is over.
+const writeTimeout = 2 * time.Minute
 
 func usageError(stderr io.Writer, fs *flag.FlagSet, format string, args ...any) int {
 	fmt.Fprintf(stderr, "takeout-receipt check: "+format+"\n\n", args...)

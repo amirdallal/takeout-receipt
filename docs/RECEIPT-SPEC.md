@@ -69,6 +69,7 @@ share-mode receipt (1.1 and later) they are absent.
 | `parts_count` | zip parts found (0 for a folder) | kept |
 | `parts[]` | `{number, name, size_bytes, status}`, status `read` or `unreadable` | `name` and `size_bytes` removed |
 | `entries_total`, `sidecars_total` | every entry seen; JSON sidecars seen | kept |
+| `other_series_parts` | optional; file names of zip parts of another series found beside the part given and not read (check `archive.other_series`; added in 1.1) | removed |
 
 ### 2.3 `target`
 
@@ -87,7 +88,12 @@ share-mode receipt (1.1 and later) they are absent.
   schema rejects paths beginning with `/`, `\` or a drive letter. There is no absolute-path mode.
 * A match points at a target asset through `match.target`: `{ref, path, state}` where `ref` is the
   target's own identifier (opaque to readers), `path` is a target-relative path when the target has
-  one, and `state` is `active`, `trashed`, `archived` or `offline`.
+  one, and `state` is `active`, `trashed`, `archived` or `offline`. `match.target` is also set on
+  a component whose reason is `target_lookup_failed`: it names the target file that could not be
+  read.
+* An embedded Motion Photo has a `motion` component; when the target holds the photo without its
+  video, the item is `partial` and that component `lost`/`not_found`. The content evidence
+  algorithm is `content/sha256/v2`.
 
 ## 4. The counting unit
 
@@ -98,7 +104,7 @@ Totals count items; components explain partial results.
 |---|---|
 | The same bytes in `Photos from 2019/` and in album folders | **one item**; extra locations in `also_in`, album names in `albums` |
 | Byte-identical duplicates in two year folders | one item (same rule) |
-| Live / Motion photo exported as still + video (`IMG_1.HEIC` + `IMG_1.MOV`) | **one item**, components `primary` (still) and `motion` (video) |
+| Live / Motion photo exported as still + video (`IMG_1.HEIC` + `IMG_1.MOV`) | **one item**, components `primary` (still) and `motion` (video) — paired only when the still (`jpg/jpeg/heic/heif`) and video (`mov/mp4/m4v`) share a stem in one folder and neither has a second candidate |
 | Motion photo with the video embedded in the JPEG | one item, one component |
 | Edited copy next to its original (`IMG_1-edited.jpg`, or a localised suffix from the versioned table) | **one item**, components `primary` and `edited` |
 | Edited copy whose original is absent | one item; its only component has role `edited` and decides the item's level |

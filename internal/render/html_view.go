@@ -115,7 +115,7 @@ func buildView(r *receipt.Receipt, o Options) *view {
 	}
 
 	for _, c := range r.Checks {
-		row := checkRow{Status: checkStatusEN[c.Status], Class: checkClass(c.Status), Text: visible(checkTextEN(c))}
+		row := checkRow{Status: checkStatusEN[c.Status], Class: checkClass(c.Status), Text: visible(checkTextEN(c)) + CheckNote(r, c)}
 		if c.Status == receipt.CheckFail {
 			v.FailChecks = append(v.FailChecks, row)
 		} else {
@@ -265,6 +265,10 @@ func itemWhat(it *receipt.Item, loc *time.Location) string {
 			if c.Role == dc.Role && t.Path != "" {
 				parts = append(parts, "In the folder: "+visible(t.Path))
 			}
+		}
+		if t := c.Match.Target; c.Status == receipt.StatusError && t != nil && t.Path != "" {
+			// The receipt names the file in the folder that could not be read (review B, F-6).
+			parts = append(parts, "The file in your folder that could not be read: "+visible(t.Path))
 		}
 		other := c.Role != dc.Role && c.Status == receipt.StatusMatched
 		switch {

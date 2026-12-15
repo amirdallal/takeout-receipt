@@ -155,11 +155,11 @@ Each item gets one result:
 |---|---|
 | Found: the same file | a file in your folder has exactly the same bytes |
 | Found: the same picture, its details changed | the image or video data is the same, but its metadata (such as the date) was rewritten |
-| Probably the same: please check | same name, size and time taken, but not the same content: look at it yourself |
-| Partly found | the photo is there, but its motion video or edited copy is not, or could not be read |
+| Probably the same: please check | same name, size and time taken (the same kind of camera time on both sides, and the same moment when both record a time zone), but not the same content: look at it yourself |
+| Partly found | the photo is there, but its motion video or edited copy is not, or could not be read, including a motion photo whose video your folder's copy no longer holds |
 | Not found | nothing in your folder matches it |
 | Skipped | the importer you used would not take this kind of file; v0.1 ships no importer profile, so nothing is skipped yet |
-| Could not be read | the file in the export is damaged or unreadable |
+| Could not be read | a file in the export, or a file in your folder (the receipt names it), could not be read, or your folder holds a link that is not followed |
 
 An item counts once, in one row. When its original was found but its edited copy was only
 probably found, it is counted as found and still listed among the items to look at, with the
@@ -181,7 +181,8 @@ an edited copy counts with its original. The full format is in
 - **Some cases are untested on real exports.** Items in the trash, Live and Motion photos, and
   exports split over several zip parts have only been tested on synthetic data. One real export
   of 32 items was checked during development; that export and its notes are private and not
-  part of this repository.
+  part of this repository. Live Photos are paired with their video by file name in one folder; a
+  name with two possible partners is left as two items and flagged.
 - **It compares with a plain folder only.** For an Immich server,
   [immich-audit](https://github.com/sethboyd09/immich-audit) compares a Takeout with Immich.
 - **If your copy is untouched, you may not need it.** When the files kept Google's folder layout
@@ -189,7 +190,7 @@ an edited copy counts with its original. The full format is in
   [hashdeep](https://github.com/jessek/hashdeep) already compare two trees byte for byte. This
   tool is for the other case: names changed, dates rewritten, albums flattened, metadata in JSON
   sidecars, and a number to reconcile. It matches by the picture itself, pairs each sidecar with
-  its own photo, and counts the way Google Photos counts.
+  its photo, and says so when it cannot tell which photo a sidecar belongs to, and counts the way Google Photos counts.
 
 ## Privacy
 

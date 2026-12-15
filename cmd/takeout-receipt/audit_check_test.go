@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"compress/zlib"
+	"context"
 	"encoding/binary"
 	"encoding/json"
 	"hash/crc32"
@@ -10,6 +11,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/amirdallal/takeout-receipt/internal/receipt"
 )
 
 // Tests named after the findings of the 2026-12-15 outside audits (review A "A-n", review B
@@ -192,5 +195,33 @@ func TestA15RenderRefusesContradictions(t *testing.T) {
 				t.Fatal("render wrote a report")
 			}
 		})
+	}
+}
+
+// A-35 (TKR-F3 hand-over): a run stopped by Ctrl-C still writes its incomplete receipt and
+// report, within a bounded time, instead of failing to write because the context is cancelled.
+func TestA35CancelledRunStillWritesReceipt(t *testing.T) {
+	root := t.TempDir()
+	src := writeTree(t, filepath.Join(root, "export"), map[string][]byte{"a.png": png1(10)})
+	tgt := writeTree(t, filepath.Join(root, "target"), map[string][]byte{"a.png": png1(10)})
+	out := filepath.Join(t.TempDir(), "r.json")
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	var so, se bytes.Buffer
+	code := run(ctx, []string{"check", "--takeout", src, "--target", tgt, "--out", out}, &so, &se)
+	if code != exitIncomplete {
+		t.Fatalf("exit %d, want %d (%s)", code, exitIncomplete, se.String())
+	}
+	f, err := os.Open(out)
+	if err != nil {
+		t.Fatalf("no receipt after a cancelled run: %v (%s)", err, se.String())
+	}
+	defer f.Close()
+	r, err := receipt.Decode(f)
+	if err != nil || r.Run.Completed {
+		t.Fatalf("receipt: err %v, completed %v", err, r != nil && r.Run.Completed)
+	}
+	if _, err := os.Stat(htmlPath(out)); err != nil {
+		t.Fatalf("no report after a cancelled run: %v", err)
 	}
 }

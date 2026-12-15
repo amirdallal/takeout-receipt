@@ -77,6 +77,9 @@ type Source struct {
 	Parts         []Part     `json:"parts"`
 	EntriesTotal  int        `json:"entries_total"`
 	SidecarsTotal int        `json:"sidecars_total"`
+	// OtherSeriesParts names the zip parts of another series found beside the part given and
+	// not read (check archive.other_series). Full receipts only: a shareable copy drops it.
+	OtherSeriesParts []string `json:"other_series_parts,omitempty"`
 }
 
 // Part is one numbered zip part of the export.

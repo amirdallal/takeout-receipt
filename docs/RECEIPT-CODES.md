@@ -33,8 +33,12 @@ target converted (HEIC → JPEG), where name and size necessarily differ.
 | `archive.parts_sequence` | numbers 1…N with no gap (detail `trailing_parts_undetectable`) | — | a gap | parts found / highest number seen |
 | `archive.parts_readable` | every part opens as a zip | — | a part does not | unreadable parts / 0 |
 | `archive.orphan_sidecars` | none | sidecars with no media | — | orphans / 0 |
-| `archive.sidecar_pairing` | every sidecar pairs with its file without doubt | items in a same-name group (`IMG.jpg`, `IMG(1).jpg`) whose sidecars differ, so which sidecar describes which file cannot be told (detail `same_name_sidecars_differ`; added in 1.0 by D-027) | — | items with uncertain metadata / 0 |
-| `archive.user_count` | item count equals the number entered | they differ (never `fail`) | — | items / number entered; `not_run` when none was entered |
+| `archive.sidecar_pairing` | every sidecar pairs with its file without doubt | items in a same-name group (`IMG.jpg`, `IMG(1).jpg`) whose sidecars differ, so which sidecar describes which file cannot be told (detail `same_name_sidecars_differ`; added in 1.0 by D-027); or two different sidecars name the same file (detail `sidecars_differ`), or a same-name group is missing a sidecar | — | items with uncertain metadata / 0 |
+| `archive.user_count` | item count equals the number entered | they differ, or entries or parts could not be read so the count is unreliable (detail `count_unreliable`) (never `fail`) | — | items in the receipt (including unreadable entries) / number entered; `not_run` when none was entered |
+| `archive.other_series` | no other series beside the part given | — | parts of another series with the same prefix and stamp were found and not read (detail `other_series_not_read`; their names are in `source.other_series_parts`) | such parts / 0; `not_run` for a folder |
+| `archive.metadata_readable` | every JSON file could be read | JSON files that could not be read, sidecar-shaped JSON that does not parse, or sidecars with a date that cannot be written | — | such files / 0 |
+| `archive.live_pairing` | every still/video pair is unambiguous | stems with more than one possible partner, left unpaired (detail `ambiguous_live_pairs`) | — | ambiguous sets / 0 |
+| `archive.photos_scope` | the Google Photos folder was told apart from other products | several product folders and none with a known Photos name: all were read as photos (detail `products_not_told_apart`) | — | — |
 | `archive.has_items` | — (present only when it fails) | — | a finished run found no photo or video in the export (added in 1.1) | 0 |
 | `run.target_reachable` | the target listed its assets | — | it could not be listed | — |
 | `run.completed` | the run finished | — | cancelled or stopped | — |
