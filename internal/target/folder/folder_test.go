@@ -50,9 +50,11 @@ func TestListsRegularFilesOnly(t *testing.T) {
 	tg := open(t, dir)
 	var refs []string
 	sizes := map[string]int64{}
+	links := 0
 	for a, err := range tg.Assets(context.Background()) {
-		if err != nil {
-			t.Fatal(err)
+		if err != nil { // links are not followed, and each is reported as unlisted (B-4)
+			links++
+			continue
 		}
 		if a.State != target.StateActive || a.Ref != a.Path {
 			t.Errorf("asset %+v", a)
@@ -62,6 +64,9 @@ func TestListsRegularFilesOnly(t *testing.T) {
 	}
 	if want := []string{"2019/b.jpg", "a.jpg"}; !slices.Equal(refs, want) {
 		t.Fatalf("refs %v, want %v (links created: %v)", refs, want, linked)
+	}
+	if linked && links != 2 {
+		t.Fatalf("%d link errors, want 2", links)
 	}
 	if sizes["a.jpg"] != 4 || sizes["2019/b.jpg"] != 2 {
 		t.Fatalf("sizes %v", sizes)

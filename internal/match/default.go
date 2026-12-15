@@ -15,12 +15,15 @@ import (
 // Default is the matcher of docs/RECEIPT-SPEC.md §5.2. For every component it tries, in order:
 //
 //   - exact: an asset with the same SHA-256, reported by the target or computed from the bytes
-//     of assets of the same size (only those can be byte-identical);
+//     of assets of the same size (only those can be byte-identical); each size bucket is read and
+//     indexed by digest once;
 //   - content: an asset with the same media-payload hash. Hashes are computed only for
 //     candidates: assets already read for the exact level, and assets whose normalised name
-//     stem equals the component's (docs/ARCHITECTURE.md, data flow step 4). With
-//     Input.ContentScan, also every asset still unmatched after the exact level that it accepts,
-//     so a file renamed and re-tagged is still found (docs/DECISIONS.md D-030);
+//     stem equals the component's (docs/ARCHITECTURE.md, data flow step 4). With Input.Scan,
+//     also every asset still unmatched after the exact level, so a file renamed and re-tagged is
+//     still found (docs/DECISIONS.md D-030). A Motion Photo JPEG whose copy holds the same
+//     picture without the same embedded video matches by its still picture, with
+//     Result.MotionMissing set;
 //   - probable: an asset with the same normalised name, the same size and a capture time within
 //     the tolerance, that no other component claimed. Components claim in archive path order.
 //
@@ -30,21 +33,30 @@ type Default struct{}
 
 type cref struct{ i, j int }
 
+// sizeIndex is one size bucket of the exact level, read once.
+type sizeIndex struct {
+	bySHA  map[string]int // digest -> first asset with it, in listing order
+	failed int            // first asset of the bucket that could not be read, or -1
+}
+
 type run struct {
 	ctx       context.Context
 	in        Input
 	res       [][]Result
-	failed    map[cref]bool        // a candidate could not be read for this component
+	failed    map[cref]int         // component -> first asset that could not be read for it
 	fps       map[int]*Fingerprint // asset index -> computed fingerprint (nil: could not be read)
 	bySHA     map[string][]int
 	byContent map[string][]int
+	byStill   map[string][]int // Motion Photo still sums of assets
+	sizes     map[int64]*sizeIndex
 	used      map[int]bool // assets matched by some component
+	probes    int          // fingerprint lookups (cached or read): candidates examined
 }
 
-// Match implements Matcher.
-func (Default) Match(ctx context.Context, in Input) ([][]Result, error) {
-	r := &run{ctx: ctx, in: in, failed: map[cref]bool{}, fps: map[int]*Fingerprint{},
-		bySHA: map[string][]int{}, byContent: map[string][]int{}, used: map[int]bool{}}
+func newRun(ctx context.Context, in Input) *run {
+	r := &run{ctx: ctx, in: in, failed: map[cref]int{}, fps: map[int]*Fingerprint{},
+		bySHA: map[string][]int{}, byContent: map[string][]int{}, byStill: map[string][]int{},
+		sizes: map[int64]*sizeIndex{}, used: map[int]bool{}}
 	r.res = make([][]Result, len(in.Items))
 	for i, it := range in.Items {
 		r.res[i] = make([]Result, len(it.Components))
@@ -52,6 +64,12 @@ func (Default) Match(ctx context.Context, in Input) ([][]Result, error) {
 			r.res[i][j] = Result{Level: None, Reason: ReasonNotFound}
 		}
 	}
+	return r
+}
+
+// Match implements Matcher.
+func (Default) Match(ctx context.Context, in Input) ([][]Result, error) {
+	r := newRun(ctx, in)
 	reported := slices.Contains(in.Capabilities, target.CapDigestSHA256)
 	canExact := slices.Contains(in.Levels, Exact) && (reported || in.Fingerprint != nil)
 	canContent := slices.Contains(in.Levels, Content) && in.Fingerprint != nil
@@ -89,9 +107,16 @@ func (Default) Match(ctx context.Context, in Input) ([][]Result, error) {
 		}
 	}
 	for _, c := range order {
-		if res := &r.res[c.i][c.j]; res.Level == None && res.Reason == ReasonNotFound && r.failed[c] {
-			res.Reason = ReasonLookupFailed
+		res := &r.res[c.i][c.j]
+		if ai, failed := r.failed[c]; failed && res.Level == None && res.Reason == ReasonNotFound {
+			a := in.Assets[ai]
+			res.Reason, res.Asset = ReasonLookupFailed, &a
 		}
+	}
+	// A read interrupted by cancellation may have been the last thing the run did: report it,
+	// so a cancelled run is never taken for a completed one (A-35).
+	if err := ctx.Err(); err != nil {
+		return nil, err
 	}
 	return r.res, nil
 }
@@ -119,26 +144,73 @@ func (r *run) set(c cref, lvl Level, reason string, ev *Evidence, ai int) {
 	r.used[ai] = true
 }
 
-// fingerprint returns the computed fingerprint of asset ai, reading it on first use.
-func (r *run) fingerprint(ai int, c cref) *Fingerprint {
-	fp, seen := r.fps[ai]
-	if !seen {
-		got, err := r.in.Fingerprint(r.ctx, r.in.Assets[ai])
-		if err == nil {
-			fp = &got
-			if got.SHA256 != "" {
-				r.bySHA[got.SHA256] = append(r.bySHA[got.SHA256], ai)
+// fail records that asset ai, a candidate for c, could not be read (the first one is named).
+func (r *run) fail(c cref, ai int) {
+	if _, ok := r.failed[c]; !ok {
+		r.failed[c] = ai
+	}
+}
+
+// fingerprint returns the computed fingerprint of asset ai, reading it whole on first use. A
+// fingerprint from Scan without a SHA-256 (only the start was read) is read again whole.
+func (r *run) fingerprint(ai int) *Fingerprint {
+	r.probes++
+	if fp, seen := r.fps[ai]; seen && (fp == nil || fp.SHA256 != "") {
+		return fp
+	}
+	got, err := r.in.Fingerprint(r.ctx, r.in.Assets[ai])
+	return r.remember(ai, got, err)
+}
+
+// scanned returns asset ai's fingerprint for the content scan, reading it with Input.Scan when
+// it was not read yet.
+func (r *run) scanned(ai int) *Fingerprint {
+	if fp, seen := r.fps[ai]; seen {
+		return fp
+	}
+	got, err := r.in.Scan(r.ctx, r.in.Assets[ai])
+	return r.remember(ai, got, err)
+}
+
+func (r *run) remember(ai int, got Fingerprint, err error) *Fingerprint {
+	var fp *Fingerprint
+	if err == nil {
+		fp = &got
+		if got.SHA256 != "" {
+			r.bySHA[got.SHA256] = append(r.bySHA[got.SHA256], ai)
+		}
+		if k := contentKey(got.Content); k != "" {
+			r.byContent[k] = append(r.byContent[k], ai)
+		}
+		if got.Still != "" {
+			r.byStill[got.Still] = append(r.byStill[got.Still], ai)
+		}
+	}
+	r.fps[ai] = fp
+	return fp
+}
+
+// bucket reads every asset of one size once and indexes them by digest.
+func (r *run) bucket(size int64, bySize map[int64][]int) *sizeIndex {
+	if x := r.sizes[size]; x != nil {
+		return x
+	}
+	x := &sizeIndex{bySHA: map[string]int{}, failed: -1}
+	for _, ai := range bySize[size] {
+		fp := r.fingerprint(ai)
+		switch {
+		case fp == nil:
+			if x.failed < 0 {
+				x.failed = ai
 			}
-			if k := contentKey(got.Content); k != "" {
-				r.byContent[k] = append(r.byContent[k], ai)
+		case fp.SHA256 != "":
+			if _, dup := x.bySHA[fp.SHA256]; !dup {
+				x.bySHA[fp.SHA256] = ai
 			}
 		}
-		r.fps[ai] = fp
 	}
-	if fp == nil {
-		r.failed[c] = true
-	}
-	return fp
+	r.sizes[size] = x
+	return x
 }
 
 func (r *run) exact(order []cref, bySize map[int64][]int, _, _ map[string][]int, reported bool) error {
@@ -156,11 +228,11 @@ func (r *run) exact(order []cref, bySize map[int64][]int, _, _ map[string][]int,
 			}
 			continue
 		}
-		for _, ai := range bySize[r.comp(c).Entry.Size] {
-			if fp := r.fingerprint(ai, c); fp != nil && fp.SHA256 == d {
-				r.set(c, Exact, ReasonSameBytes, &Evidence{Algo: "sha256"}, ai)
-				break
-			}
+		x := r.bucket(r.comp(c).Entry.Size, bySize)
+		if ai, ok := x.bySHA[d]; ok {
+			r.set(c, Exact, ReasonSameBytes, &Evidence{Algo: "sha256"}, ai)
+		} else if x.failed >= 0 {
+			r.fail(c, x.failed)
 		}
 	}
 	return nil
@@ -178,32 +250,65 @@ func (r *run) content(order []cref, _ map[int64][]int, _, byStem map[string][]in
 			return err
 		}
 		for _, ai := range byStem[stemOf(normName(path.Base(r.comp(c).Entry.Path)))] {
-			r.fingerprint(ai, c)
+			if r.fingerprint(ai) == nil {
+				r.fail(c, ai)
+			}
 		}
 	}
-	if scan := r.in.ContentScan; scan != nil && len(want) > 0 {
-		for ai, a := range r.in.Assets {
+	scanFailed := -1 // first asset the scan could not read
+	if r.in.Scan != nil && len(want) > 0 {
+		for ai := range r.in.Assets {
 			if err := r.ctx.Err(); err != nil {
 				return err
 			}
-			if _, read := r.fps[ai]; read || r.used[ai] || !scan(a) {
+			if r.used[ai] {
 				continue
 			}
-			if r.fingerprint(ai, want[0]) == nil {
-				for _, c := range want { // any of them might have been this file
-					r.failed[c] = true
-				}
+			// An asset read before and found unreadable counts as much as one read now.
+			if r.scanned(ai) == nil && scanFailed < 0 {
+				scanFailed = ai
 			}
 		}
 	}
 	for _, c := range want {
-		cs := r.comp(c).Content
+		comp := r.comp(c)
+		cs := comp.Content
+		algo := "content/" + cs.Algo + "/v" + strconv.Itoa(cs.Version)
 		if as := r.byContent[contentKey(cs)]; len(as) > 0 {
-			algo := "content/" + cs.Algo + "/v" + strconv.Itoa(cs.Version)
 			r.set(c, Content, ReasonSameMedia, &Evidence{Algo: algo}, as[0])
+			continue
+		}
+		if ai, ok := r.still(comp); ok {
+			r.set(c, Content, ReasonSameMedia, &Evidence{Algo: algo}, ai)
+			r.res[c.i][c.j].MotionMissing = true
+			continue
+		}
+		if scanFailed >= 0 { // any of them might have been the unreadable file (D-030)
+			r.fail(c, scanFailed)
 		}
 	}
 	return nil
+}
+
+// still finds an asset holding a Motion Photo component's still picture: one whose whole sum
+// is the still sum (the video was stripped) or whose own still sum is (the video differs).
+func (r *run) still(comp *source.Component) (int, bool) {
+	if r.in.StillSum == nil {
+		return 0, false
+	}
+	s := r.in.StillSum(comp)
+	if s == "" {
+		return 0, false
+	}
+	k := *comp.Content
+	k.Sum = s
+	if as := r.byContent[contentKey(&k)]; len(as) > 0 {
+		return as[0], true
+	}
+	if as := r.byStill[s]; len(as) > 0 {
+		return as[0], true
+	}
+	return 0, false
 }
 
 func (r *run) probable(order []cref, _ map[int64][]int, byName, _ map[string][]int, _ bool) error {

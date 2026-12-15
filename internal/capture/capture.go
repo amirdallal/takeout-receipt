@@ -1,10 +1,12 @@
-// Package capture reads when a photo was taken from the photo file itself: the EXIF
-// DateTimeOriginal (or, failing that, DateTime) of a JPEG or a TIFF-based file (TIFF, DNG and the
-// TIFF-based raw formats).
+// Package capture reads the time recorded in a photo file itself: the EXIF DateTimeOriginal (when
+// the photo was taken) or, failing that, DateTime (when the file was last changed), of a JPEG or a
+// TIFF-based file (TIFF, DNG and the TIFF-based raw formats), with the EXIF time-zone offset when
+// the file records one.
 //
-// EXIF times carry no time zone, so Time returns the wall-clock reading in UTC. Two such times
-// can be compared with each other, never with an absolute time such as a Takeout sidecar's
-// photoTakenTime. The engine therefore reads both sides of a probable match with this package.
+// EXIF times are wall-clock readings. Two of them can be compared with each other, never with an
+// absolute time such as a Takeout sidecar's photoTakenTime, and only when they are the same kind
+// of evidence: a DateTimeOriginal with a DateTimeOriginal, a DateTime with a DateTime
+// (Comparable). The engine therefore reads both sides of a probable match with this package.
 package capture
 
 import (
@@ -14,22 +16,57 @@ import (
 	"time"
 )
 
-// maxScan bounds how much of a file is read: EXIF sits at the start of the file.
-const maxScan = 256 << 10
+// MaxScan bounds how much of a file Read looks at: EXIF sits at the start of the file.
+const MaxScan = 256 << 10
 
 const exifLayout = "2006:01:02 15:04:05"
 
 // EXIF tags used.
 const (
-	tagDateTime         = 0x0132
-	tagExifIFD          = 0x8769
-	tagDateTimeOriginal = 0x9003
+	tagDateTime           = 0x0132
+	tagExifIFD            = 0x8769
+	tagDateTimeOriginal   = 0x9003
+	tagOffsetTime         = 0x9010
+	tagOffsetTimeOriginal = 0x9011
 )
 
-// Time returns the capture time recorded in r, as wall-clock time in UTC. ok is false when the
-// format is not supported or no valid time is recorded. It reads at most 256 KiB.
+// Stamp is a time recorded in a file.
+type Stamp struct {
+	Wall      time.Time // the wall-clock reading, in UTC
+	Original  bool      // from DateTimeOriginal (when taken); false: DateTime (when last changed)
+	Offset    time.Duration
+	HasOffset bool // the file records the reading's offset from UTC
+}
+
+// Comparable returns the two times to compare for a and b, and false when they are not the same
+// kind of evidence. When both record an offset the times are instants (so equal wall clocks in
+// two time zones differ); otherwise they are the wall-clock readings.
+func Comparable(a, b Stamp) (time.Time, time.Time, bool) {
+	if a.Original != b.Original {
+		return time.Time{}, time.Time{}, false
+	}
+	if a.HasOffset && b.HasOffset {
+		return a.Wall.Add(-a.Offset), b.Wall.Add(-b.Offset), true
+	}
+	return a.Wall, b.Wall, true
+}
+
+// Detect reports whether head, the first bytes of a file, starts a format Read reads.
+func Detect(head []byte) bool {
+	return len(head) >= 2 && head[0] == 0xFF && head[1] == 0xD8 ||
+		len(head) >= 4 && (string(head[:4]) == "II*\x00" || string(head[:4]) == "MM\x00*")
+}
+
+// Time returns the time Read finds, as wall-clock time in UTC.
 func Time(r io.Reader) (t time.Time, ok bool) {
-	br := bufio.NewReader(io.LimitReader(r, maxScan))
+	s, ok := Read(r)
+	return s.Wall, ok
+}
+
+// Read returns the time recorded in r. ok is false when the format is not supported or no valid
+// time is recorded. It reads at most MaxScan bytes.
+func Read(r io.Reader) (Stamp, bool) {
+	br := bufio.NewReader(io.LimitReader(r, MaxScan))
 	head, _ := br.Peek(4)
 	var tiff []byte
 	switch {
@@ -39,7 +76,7 @@ func Time(r io.Reader) (t time.Time, ok bool) {
 		tiff, _ = io.ReadAll(br)
 	}
 	if tiff == nil {
-		return time.Time{}, false
+		return Stamp{}, false
 	}
 	return fromTIFF(tiff)
 }
@@ -85,10 +122,11 @@ func jpegExif(br *bufio.Reader) []byte {
 	}
 }
 
-// fromTIFF reads DateTimeOriginal from the EXIF IFD, else DateTime from IFD0.
-func fromTIFF(b []byte) (time.Time, bool) {
+// fromTIFF reads DateTimeOriginal from the EXIF IFD, else DateTime from IFD0, each with its
+// offset (OffsetTimeOriginal, OffsetTime, both in the EXIF IFD) when present.
+func fromTIFF(b []byte) (Stamp, bool) {
 	if len(b) < 8 {
-		return time.Time{}, false
+		return Stamp{}, false
 	}
 	var bo binary.ByteOrder
 	switch string(b[:2]) {
@@ -97,15 +135,24 @@ func fromTIFF(b []byte) (time.Time, bool) {
 	case "MM":
 		bo = binary.BigEndian
 	default:
-		return time.Time{}, false
+		return Stamp{}, false
 	}
 	ifd0 := tags(b, bo, bo.Uint32(b[4:8]))
+	exif := map[uint16]entry{}
 	if off, ok := ifd0[tagExifIFD]; ok {
-		if t, ok := ascii(b, tags(b, bo, off.value)[tagDateTimeOriginal]); ok {
-			return t, true
-		}
+		exif = tags(b, bo, off.value)
 	}
-	return ascii(b, ifd0[tagDateTime])
+	if t, ok := ascii(b, exif[tagDateTimeOriginal]); ok {
+		s := Stamp{Wall: t, Original: true}
+		s.Offset, s.HasOffset = offset(b, exif[tagOffsetTimeOriginal])
+		return s, true
+	}
+	if t, ok := ascii(b, ifd0[tagDateTime]); ok {
+		s := Stamp{Wall: t}
+		s.Offset, s.HasOffset = offset(b, exif[tagOffsetTime])
+		return s, true
+	}
+	return Stamp{}, false
 }
 
 type entry struct {
@@ -143,4 +190,31 @@ func ascii(b []byte, e entry) (time.Time, bool) {
 		return time.Time{}, false
 	}
 	return t, true
+}
+
+// offset parses an EXIF offset string entry ("+02:00"). With its NUL the string is 7 bytes, so
+// it is stored at an offset, never inline.
+func offset(b []byte, e entry) (time.Duration, bool) {
+	const n = 6
+	if !e.present || e.typ != 2 || e.count < n || int64(e.value)+n > int64(len(b)) {
+		return 0, false
+	}
+	s := b[e.value : e.value+n]
+	digit := func(c byte) (int, bool) { return int(c - '0'), c >= '0' && c <= '9' }
+	h1, ok1 := digit(s[1])
+	h2, ok2 := digit(s[2])
+	m1, ok3 := digit(s[4])
+	m2, ok4 := digit(s[5])
+	if (s[0] != '+' && s[0] != '-') || s[3] != ':' || !ok1 || !ok2 || !ok3 || !ok4 {
+		return 0, false
+	}
+	h, m := h1*10+h2, m1*10+m2
+	if h > 14 || m > 59 {
+		return 0, false
+	}
+	d := time.Duration(h)*time.Hour + time.Duration(m)*time.Minute
+	if s[0] == '-' {
+		d = -d
+	}
+	return d, true
 }

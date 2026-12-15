@@ -31,6 +31,10 @@ func (b *builder) items() []receipt.Item {
 				rc := componentRow(c)
 				rc.Status, rc.Match = b.decide(c, cref{i, j})
 				row.Components = append(row.Components, rc)
+				if b.results != nil && b.results[i][j].MotionMissing && rc.Status == receipt.StatusMatched &&
+					!hasMotion(it) {
+					row.Components = append(row.Components, b.missingMotion(c))
+				}
 			}
 			add(row)
 		}
@@ -75,7 +79,11 @@ func (b *builder) decide(c source.Component, r cref) (receipt.Status, receipt.Ma
 	case res.Reason == match.ReasonLevelNotAvailable:
 		return receipt.StatusNotChecked, none(res.Reason)
 	case res.Reason == match.ReasonLookupFailed:
-		return receipt.StatusError, none(res.Reason)
+		m := none(res.Reason)
+		if a := res.Asset; a != nil { // the target file that could not be read
+			m.Target = &receipt.TargetRef{Ref: a.Ref, Path: relPath(a.Path), State: receipt.AssetState(a.State)}
+		}
+		return receipt.StatusError, m
 	}
 	if reason, refused := b.prof.Refuses(c); refused {
 		return receipt.StatusSkipped, none(reason)
@@ -84,6 +92,28 @@ func (b *builder) decide(c source.Component, r cref) (receipt.Status, receipt.Ma
 		return receipt.StatusError, none(match.ReasonLookupFailed)
 	}
 	return receipt.StatusLost, none(res.Reason)
+}
+
+// missingMotion is the row of a Motion Photo's embedded video when the target holds the still
+// picture without it (B-3): a motion component at the primary's location, not found.
+func (b *builder) missingMotion(c source.Component) receipt.Component {
+	rc := receipt.Component{Role: receipt.RoleMotion, Ext: extOf(c.Entry.Path), Part: c.Entry.Part,
+		Path: relPath(c.Entry.Path), Status: receipt.StatusLost,
+		Match: receipt.Match{Level: receipt.LevelNone, Reason: match.ReasonNotFound}}
+	if b.listErrs > 0 { // part of the target could not be listed: the video may be there
+		rc.Status, rc.Match.Reason = receipt.StatusError, match.ReasonLookupFailed
+	}
+	return rc
+}
+
+// hasMotion reports whether an item already carries its video as a component of its own.
+func hasMotion(it source.Item) bool {
+	for _, c := range it.Components {
+		if c.Role == source.RoleMotion {
+			return true
+		}
+	}
+	return false
 }
 
 func componentRow(c source.Component) receipt.Component {

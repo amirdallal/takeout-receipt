@@ -3,7 +3,6 @@ package match
 import (
 	"context"
 	"errors"
-	"path"
 	"testing"
 	"time"
 
@@ -125,12 +124,12 @@ func TestContentScanReadsUnmatchedOnly(t *testing.T) {
 		[]source.Item{item("T/same.jpg", 10, "aa", "c0"), item("T/b.jpg", 10, "bb", "c1")},
 		[]target.Asset{asset("same.jpg", 10), asset("2020-01-01.jpg", 12), asset("notes.txt", 5)},
 	)
-	in.ContentScan = func(a target.Asset) bool { return path.Ext(a.Ref) == ".jpg" }
+	in = f.scanning(in) // every unmatched file is scanned, whatever its extension (B-5)
 	res := one(t, in)
 	if got := res[1][0]; got.Level != Content || got.Asset.Ref != "2020-01-01.jpg" {
 		t.Fatalf("%+v", got)
 	}
-	if f.reads["same.jpg"] != 1 || f.reads["notes.txt"] != 0 {
+	if f.reads["same.jpg"] != 1 || f.reads["notes.txt"] != 1 {
 		t.Fatalf("reads %v", f.reads)
 	}
 }

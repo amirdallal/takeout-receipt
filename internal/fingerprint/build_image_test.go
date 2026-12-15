@@ -238,11 +238,12 @@ func vp8x(flags byte) []byte {
 	return riffChunk("VP8X", []byte{flags, 0, 0, 0, 47, 0, 0, 31, 0, 0})
 }
 
-// vp8lData is a stand-in VP8L bitstream: the parser does not decode it.
+// vp8lData is a stand-in VP8L bitstream: a real header for a 48x32 picture (the size vp8x
+// announces), then bytes the parser does not decode.
 func vp8lData(seed byte) []byte {
 	d := make([]byte, 37)
-	d[0] = 0x2F
-	for i := 1; i < len(d); i++ {
+	copy(d, []byte{0x2F, 0x2F, 0xC0, 0x07, 0x00}) // width-1 = 47, height-1 = 31
+	for i := 5; i < len(d); i++ {
 		d[i] = byte(i)*13 + seed
 	}
 	return d

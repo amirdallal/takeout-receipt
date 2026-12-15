@@ -15,6 +15,12 @@ const maxTableEntries = 1 << 23
 // maxBoxesPerKind caps the tracks and the mdat boxes of one movie.
 const maxBoxesPerKind = 4096
 
+// trackParent is the one container each track-level container may sit in, so
+// moov > trak > mdia > minf > stbl is as deep as a movie can nest.
+var trackParent = map[string]string{
+	"mdia": "trak", "edts": "trak", "minf": "mdia", "stbl": "minf", "dinf": "minf",
+}
+
 // movie collects what parseMovie needs from moov and the mdat boxes.
 type movie struct {
 	structH hash.Hash // moov description, in box order
@@ -171,8 +177,8 @@ func (m *movie) container(s *stream, parent box, t *track) error {
 			frame(w, b.typ, 0)
 			err = m.container(s, b, nt)
 		case "mdia", "minf", "stbl", "edts", "dinf":
-			if t == nil {
-				return errBad // these belong inside a trak
+			if t == nil || trackParent[b.typ] != parent.typ {
+				return errBad // each belongs inside one parent in a trak, which bounds nesting
 			}
 			frame(w, b.typ, 0)
 			err = m.container(s, b, t)

@@ -2,7 +2,9 @@ package fingerprint
 
 import (
 	"bufio"
+	"bytes"
 	"crypto/sha256"
+	"encoding"
 	"encoding/hex"
 	"errors"
 	"hash"
@@ -19,20 +21,43 @@ func Exact(r io.Reader) (sum string, err error) {
 	return hex.EncodeToString(h.Sum(nil)), nil
 }
 
+// Version is the version of the rules Content follows (docs/DECISIONS.md D-022). Every sum
+// starts with it, and receipts record it.
+const Version = 2
+
+const tagPrefix = "takeout-receipt/content/v2/"
+
+// Result is what one read of a file gives Content.
+type Result struct {
+	Sum  string // hex SHA-256 of the media payload; empty when !OK
+	Kind string // detected format
+	OK   bool
+	// Still is set for a JPEG whose trailer holds a movie (a Google Motion Photo or a Samsung
+	// motion picture): the sum the same JPEG would have without its trailer, so a copy whose
+	// video was stripped is still recognised as the same picture. Empty otherwise.
+	Still string
+}
+
 // Content returns the hex SHA-256 of the media payload of r only, as described
 // in the package documentation. kind names the detected format. ok is false
 // when the format is not supported or the input cannot be parsed completely
 // (including a truncated file); sum is then empty. err is set only when the
 // reader itself fails with an error other than end of input.
 func Content(r io.Reader) (sum string, kind string, ok bool, err error) {
+	res, err := Sums(r)
+	return res.Sum, res.Kind, res.OK, err
+}
+
+// Sums is Content with the still-picture sum of a Motion Photo JPEG (Result.Still).
+func Sums(r io.Reader) (Result, error) {
 	br := bufio.NewReaderSize(r, 64<<10)
 	head, perr := br.Peek(16)
 	if perr != nil && !errors.Is(perr, io.EOF) {
-		return "", "", false, perr
+		return Result{}, perr
 	}
 	k, parse := detect(head)
 	if parse == nil {
-		return "", "", false, nil
+		return Result{}, nil
 	}
 	h := sha256.New()
 	writeTag(h, k)
@@ -44,14 +69,29 @@ func Content(r io.Reader) (sum string, kind string, ok bool, err error) {
 	if perr != nil {
 		var ioe *readError
 		if errors.As(perr, &ioe) {
-			return "", k, false, ioe.err
+			return Result{Kind: k}, ioe.err
 		}
-		return "", k, false, nil
+		return Result{Kind: k}, nil
 	}
 	// ISO-BMFF files learn their kind from ftyp, after the tag was written.
-	frame(h, "kind", int64(len(k)))
-	io.WriteString(h, k)
-	return hex.EncodeToString(h.Sum(nil)), k, true, nil
+	res := Result{Sum: finish(h, k), Kind: k, OK: true}
+	if s.still != nil && s.movieTrailer {
+		res.Still = finish(s.still, k)
+	}
+	return res, nil
+}
+
+func finish(h hash.Hash, kind string) string {
+	frame(h, "kind", int64(len(kind)))
+	io.WriteString(h, kind)
+	return hex.EncodeToString(h.Sum(nil))
+}
+
+// Detect reports whether head, the first 16 bytes of a file (fewer for a shorter file), starts
+// a format Content reads. Content may still return ok=false for such a file.
+func Detect(head []byte) bool {
+	_, p := detect(head)
+	return p != nil
 }
 
 // writeTag starts every Content hash with a version and the detected format
@@ -59,7 +99,7 @@ func Content(r io.Reader) (sum string, kind string, ok bool, err error) {
 // different formats can never collide and a future change of the rules can
 // bump the version.
 func writeTag(h hash.Hash, kind string) {
-	io.WriteString(h, "takeout-receipt/content/v1/"+kind+"\x00")
+	io.WriteString(h, tagPrefix+kind+"\x00")
 }
 
 type parser func(s *stream) (kind string, err error)
@@ -97,6 +137,26 @@ type stream struct {
 	h   hash.Hash
 	pos int64
 	buf [8]byte
+	// still is a copy of h taken at a JPEG's EOI, before the trailer; movieTrailer is set when
+	// the trailer holds an ISO-BMFF movie ("ftyp"). Together they give Result.Still.
+	still        hash.Hash
+	movieTrailer bool
+}
+
+// snapshot copies the state of s.h into s.still.
+func (s *stream) snapshot() {
+	m, ok := s.h.(encoding.BinaryMarshaler)
+	if !ok {
+		return
+	}
+	st, err := m.MarshalBinary()
+	if err != nil {
+		return
+	}
+	c := sha256.New()
+	if c.(encoding.BinaryUnmarshaler).UnmarshalBinary(st) == nil {
+		s.still = c
+	}
 }
 
 func (s *stream) fail(err error) error {
@@ -196,6 +256,7 @@ func hashTrailer(s *stream) error {
 		return err
 	}
 	tw.finish()
+	s.movieTrailer = tw.movie
 	return nil
 }
 
@@ -205,6 +266,38 @@ type trailerWriter struct {
 	padVal  byte
 	padN    int64
 	buf     [32 << 10]byte
+	movie   bool    // "ftyp" seen in the trailer
+	tail    [3]byte // last bytes written, so "ftyp" split across reads is found
+	tailN   int
+}
+
+// look searches written trailer bytes for an ISO-BMFF ftyp box type.
+func (t *trailerWriter) look(p []byte) {
+	if t.movie || len(p) == 0 {
+		return
+	}
+	if t.tailN > 0 {
+		var j [6]byte
+		n := copy(j[:], t.tail[:t.tailN])
+		n += copy(j[n:], p[:min(len(p), 3)])
+		if bytes.Contains(j[:n], []byte("ftyp")) {
+			t.movie = true
+			return
+		}
+	}
+	if bytes.Contains(p, []byte("ftyp")) {
+		t.movie = true
+		return
+	}
+	if len(p) >= 3 {
+		t.tailN = copy(t.tail[:], p[len(p)-3:])
+	} else {
+		keep := append(append([]byte{}, t.tail[:t.tailN]...), p...)
+		if len(keep) > 3 {
+			keep = keep[len(keep)-3:]
+		}
+		t.tailN = copy(t.tail[:], keep)
+	}
 }
 
 func (t *trailerWriter) begin() {
@@ -246,6 +339,7 @@ func (t *trailerWriter) copyFrom(s *stream) error {
 func (t *trailerWriter) write(p []byte) {
 	if t.started {
 		t.h.Write(p)
+		t.look(p)
 		return
 	}
 	for len(p) > 0 {
@@ -266,6 +360,7 @@ func (t *trailerWriter) write(p []byte) {
 		t.begin()
 		t.flushPad()
 		t.h.Write(p)
+		t.look(p)
 		return
 	}
 }

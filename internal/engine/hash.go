@@ -1,9 +1,12 @@
 package engine
 
 import (
+	"bufio"
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"io"
 	"runtime"
 	"strconv"
@@ -19,66 +22,126 @@ import (
 )
 
 // contentVersion is the version of fingerprint.Content sums (docs/DECISIONS.md D-022).
-const contentVersion = 1
+const contentVersion = fingerprint.Version
 
-// sums is what one read of a file gives.
+// maxJobs caps the hashing workers, whatever --jobs asks for.
+const maxJobs = 64
+
+// sums is what one read of a file gives: both hashes and the capture time, so no file is read
+// twice for them (docs/DECISIONS.md D-029).
 type sums struct {
 	sha256  string
 	content *source.ContentSum
+	still   string        // a Motion Photo's still-picture sum
+	stamp   capture.Stamp // the time recorded in the file
+	stampOK bool
+	partial bool // only the start was read (a scanned file in no format the content hash reads)
 	err     error
 }
 
-// hashReader reads r once: the SHA-256 of every byte and the content hash in the same pass.
-func hashReader(r io.Reader) sums {
+// ctxReader stops a read as soon as ctx is cancelled.
+type ctxReader struct {
+	ctx context.Context
+	r   io.Reader
+}
+
+func (c ctxReader) Read(p []byte) (int, error) {
+	if err := c.ctx.Err(); err != nil {
+		return 0, err
+	}
+	return c.r.Read(p)
+}
+
+// headBuffer keeps the first capture.MaxScan bytes written to it.
+type headBuffer struct{ bytes.Buffer }
+
+func (h *headBuffer) Write(p []byte) (int, error) {
+	if room := capture.MaxScan - h.Len(); room > 0 {
+		h.Buffer.Write(p[:min(len(p), room)])
+	}
+	return len(p), nil
+}
+
+// hashReader reads r once: the SHA-256 of every byte, the content hash and the capture time in
+// the same pass.
+func hashReader(ctx context.Context, r io.Reader) sums {
 	h := sha256.New()
-	tee := io.TeeReader(r, h)
-	sum, kind, ok, err := fingerprint.Content(tee)
+	var head headBuffer
+	tee := io.TeeReader(ctxReader{ctx, r}, io.MultiWriter(h, &head))
+	res, err := fingerprint.Sums(tee)
 	if err != nil {
 		return sums{err: err}
 	}
 	if _, err := io.Copy(io.Discard, tee); err != nil { // Content may stop early
 		return sums{err: err}
 	}
-	s := sums{sha256: hex.EncodeToString(h.Sum(nil))}
-	if ok {
-		s.content = &source.ContentSum{Algo: "sha256", Kind: kind, Version: contentVersion, Sum: sum}
+	s := sums{sha256: hex.EncodeToString(h.Sum(nil)), still: res.Still}
+	if res.OK {
+		s.content = &source.ContentSum{Algo: "sha256", Kind: res.Kind, Version: contentVersion, Sum: res.Sum}
 	}
+	s.stamp, s.stampOK = capture.Read(bytes.NewReader(head.Bytes()))
 	return s
 }
 
-func hashEntry(e source.Entry) sums {
+func hashEntry(ctx context.Context, e source.Entry) sums {
 	rc, err := e.Open()
 	if err != nil {
 		return sums{err: err}
 	}
 	defer rc.Close()
-	s := hashReader(rc)
-	if s.err != nil {
+	s := hashReader(ctx, rc)
+	if s.err != nil && ctx.Err() == nil {
 		s.err = &source.EntryError{Path: e.Path, Reason: source.ReasonUnreadable, Err: s.err}
 	}
 	return s
 }
 
+func cancelled(err error) bool {
+	return errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)
+}
+
 // sourceHasher hashes source entries, each at most once: Assemble asks for the SHA-256 of
-// possible duplicates, and the fingerprint phase reuses those reads.
+// possible duplicates, and the fingerprint phase reuses those reads. Entries whose part and
+// path are shared with another entry (a zip storing one name twice) are never cached by that
+// key: each is hashed on its own.
 type sourceHasher struct {
+	ctx  context.Context
 	mu   sync.Mutex
 	done map[string]sums
+	dup  map[string]bool            // entry keys held by more than one entry
+	comp map[*source.Component]sums // what the fingerprint phase read, per component
+}
+
+func newSourceHasher(ctx context.Context, entries []source.Entry) *sourceHasher {
+	h := &sourceHasher{ctx: ctx, done: map[string]sums{}, dup: map[string]bool{}, comp: map[*source.Component]sums{}}
+	seen := map[string]bool{}
+	for _, e := range entries {
+		k := entryKey(e)
+		if seen[k] {
+			h.dup[k] = true
+		}
+		seen[k] = true
+	}
+	return h
 }
 
 func entryKey(e source.Entry) string { return e.Part + "\x00" + e.Path }
 
 func (h *sourceHasher) get(e source.Entry) sums {
+	k := entryKey(e)
 	h.mu.Lock()
-	s, ok := h.done[entryKey(e)]
+	s, ok := h.done[k]
+	dup := h.dup[k]
 	h.mu.Unlock()
 	if ok {
 		return s
 	}
-	s = hashEntry(e)
-	h.mu.Lock()
-	h.done[entryKey(e)] = s
-	h.mu.Unlock()
+	s = hashEntry(h.ctx, e)
+	if !dup && !cancelled(s.err) {
+		h.mu.Lock()
+		h.done[k] = s
+		h.mu.Unlock()
+	}
 	return s
 }
 
@@ -88,6 +151,24 @@ func (h *sourceHasher) digest(_ context.Context, e source.Entry) (string, error)
 	return s.sha256, s.err
 }
 
+// of returns what the fingerprint phase read for component c.
+func (h *sourceHasher) of(c *source.Component) (sums, bool) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	s, ok := h.comp[c]
+	return s, ok
+}
+
+// stillSum is match.Input.StillSum.
+func (h *sourceHasher) stillSum(c *source.Component) string {
+	s, _ := h.of(c)
+	return s.still
+}
+
+// workers is how many hashing goroutines to start: never more than the lanes to read, nor than
+// maxJobs.
+func workers(jobs, lanes int) int { return max(0, min(jobs, lanes, maxJobs)) }
+
 // fingerprintItems fills every component's digests and content hash. A zip part is read by one
 // worker at a time; parts are read in parallel, and a folder's files are spread over the
 // workers. It returns the read errors by component.
@@ -95,6 +176,7 @@ func (h *sourceHasher) fingerprintItems(ctx context.Context, items []source.Item
 	if jobs <= 0 {
 		jobs = min(4, runtime.GOMAXPROCS(0))
 	}
+	jobs = min(jobs, maxJobs)
 	lanes := map[string][]cref{}
 	var order []string
 	var total, bytesTotal int64
@@ -112,12 +194,16 @@ func (h *sourceHasher) fingerprintItems(ctx context.Context, items []source.Item
 			bytesTotal += c.Entry.Size
 		}
 	}
-	work := make(chan []cref)
 	errs := map[cref]error{}
+	n := workers(jobs, len(order))
+	if n == 0 {
+		return errs, ctx.Err()
+	}
+	work := make(chan []cref)
 	var mu sync.Mutex
 	var done, bytesDone atomic.Int64
 	var wg sync.WaitGroup
-	for range jobs {
+	for range n {
 		wg.Go(func() {
 			for lane := range work {
 				for _, r := range lane {
@@ -126,6 +212,9 @@ func (h *sourceHasher) fingerprintItems(ctx context.Context, items []source.Item
 					}
 					c := &items[r.i].Components[r.j]
 					s := h.get(c.Entry)
+					h.mu.Lock()
+					h.comp[c] = s
+					h.mu.Unlock()
 					if s.err != nil {
 						mu.Lock()
 						errs[r] = s.err
@@ -154,66 +243,99 @@ send:
 }
 
 // targetReader computes target-side fingerprints and capture times, each asset read at most
-// once per kind of read, and only when the matcher asks (candidates only).
+// once, and only when the matcher asks (candidates only).
 type targetReader struct {
-	t     target.Target
-	mu    sync.Mutex
-	fps   map[string]sums
-	times map[string]timeOK
-	src   map[string]timeOK
+	t   target.Target
+	src *sourceHasher
+	mu  sync.Mutex
+	fps map[string]sums
 }
 
-type timeOK struct {
-	t  time.Time
-	ok bool
+func newTargetReader(t target.Target, src *sourceHasher) *targetReader {
+	return &targetReader{t: t, src: src, fps: map[string]sums{}}
 }
 
-func newTargetReader(t target.Target) *targetReader {
-	return &targetReader{t: t, fps: map[string]sums{}, times: map[string]timeOK{}, src: map[string]timeOK{}}
-}
-
-func (r *targetReader) fingerprint(ctx context.Context, a target.Asset) (match.Fingerprint, error) {
+func (r *targetReader) cached(ref string) (sums, bool) {
 	r.mu.Lock()
-	s, ok := r.fps[a.Ref]
-	r.mu.Unlock()
-	if !ok {
-		rc, err := r.t.Open(ctx, a.Ref)
-		if err != nil {
-			s = sums{err: err}
-		} else {
-			s = hashReader(rc)
-			rc.Close()
-		}
+	defer r.mu.Unlock()
+	s, ok := r.fps[ref]
+	return s, ok
+}
+
+func (r *targetReader) store(ref string, s sums) sums {
+	if !cancelled(s.err) { // a read cut short by cancellation says nothing about the file
 		r.mu.Lock()
-		r.fps[a.Ref] = s
+		r.fps[ref] = s
 		r.mu.Unlock()
 	}
-	return match.Fingerprint{SHA256: s.sha256, Content: s.content}, s.err
+	return s
 }
 
-// captureTimes reads the capture time recorded in the files on both sides (EXIF), so both
-// are wall-clock readings of the same kind (internal/capture).
+func toMatch(s sums) (match.Fingerprint, error) {
+	return match.Fingerprint{SHA256: s.sha256, Content: s.content, Still: s.still}, s.err
+}
+
+// full returns the sums of a whole read of asset a.
+func (r *targetReader) full(ctx context.Context, a target.Asset) sums {
+	if s, ok := r.cached(a.Ref); ok && !s.partial {
+		return s
+	}
+	rc, err := r.t.Open(ctx, a.Ref)
+	if err != nil {
+		return r.store(a.Ref, sums{err: err})
+	}
+	defer rc.Close()
+	return r.store(a.Ref, hashReader(ctx, rc))
+}
+
+// fingerprint is match.Input.Fingerprint.
+func (r *targetReader) fingerprint(ctx context.Context, a target.Asset) (match.Fingerprint, error) {
+	return toMatch(r.full(ctx, a))
+}
+
+// scan is match.Input.Scan for a local folder: it looks at the first bytes and reads the rest
+// only of a file in a format the content hash reads, whatever its name (B-5). Of a file whose
+// start is a format capture times are read from, it keeps that time.
+func (r *targetReader) scan(ctx context.Context, a target.Asset) (match.Fingerprint, error) {
+	if s, ok := r.cached(a.Ref); ok {
+		return toMatch(s)
+	}
+	rc, err := r.t.Open(ctx, a.Ref)
+	if err != nil {
+		return toMatch(r.store(a.Ref, sums{err: err}))
+	}
+	defer rc.Close()
+	br := bufio.NewReaderSize(ctxReader{ctx, rc}, 64<<10)
+	head, err := br.Peek(16)
+	if err != nil && err != io.EOF {
+		return toMatch(r.store(a.Ref, sums{err: err}))
+	}
+	if fingerprint.Detect(head) {
+		return toMatch(r.store(a.Ref, hashReader(ctx, br)))
+	}
+	s := sums{partial: true}
+	if capture.Detect(head) {
+		s.stamp, s.stampOK = capture.Read(br)
+	}
+	s.err = ctx.Err()
+	return toMatch(r.store(a.Ref, s))
+}
+
+// captureTimes reads the times recorded in the files on both sides (EXIF), from the reads that
+// hashed them, and compares only like with like (capture.Comparable, docs/DECISIONS.md D-031).
 func (r *targetReader) captureTimes(ctx context.Context, _ *source.Item, c *source.Component, a target.Asset) (time.Time, time.Time, bool) {
-	src := r.cached(r.src, entryKey(c.Entry), func() (io.ReadCloser, error) { return c.Entry.Open() })
-	dst := r.cached(r.times, a.Ref, func() (io.ReadCloser, error) { return r.t.Open(ctx, a.Ref) })
-	return src.t, dst.t, src.ok && dst.ok
-}
-
-func (r *targetReader) cached(m map[string]timeOK, key string, open func() (io.ReadCloser, error)) timeOK {
-	r.mu.Lock()
-	v, ok := m[key]
-	r.mu.Unlock()
-	if ok {
-		return v
+	src, ok := r.src.of(c)
+	if !ok || !src.stampOK {
+		return time.Time{}, time.Time{}, false
 	}
-	if rc, err := open(); err == nil {
-		v.t, v.ok = capture.Time(rc)
-		rc.Close()
+	dst, ok := r.cached(a.Ref)
+	if !ok {
+		dst = r.full(ctx, a)
 	}
-	r.mu.Lock()
-	m[key] = v
-	r.mu.Unlock()
-	return v
+	if !dst.stampOK {
+		return time.Time{}, time.Time{}, false
+	}
+	return capture.Comparable(src.stamp, dst.stamp)
 }
 
 func emit(obs Observer, e Event) {

@@ -36,7 +36,13 @@ type heifMeta struct {
 	idat    []byte
 	other   [][]byte // unknown meta and iprp children, whole boxes
 	seen    map[string]bool
+	extents int // iloc extents read, over all items
 }
+
+// maxExtents caps the iloc extents of one file. A phone HEIC has one per tile
+// (dozens); zero-width offset and length fields would otherwise let a few
+// bytes of iloc describe millions of extents.
+const maxExtents = 1 << 14
 
 // bbuf is a bounds-checked reader over an in-memory box body.
 type bbuf struct {
@@ -270,6 +276,9 @@ func (hm *heifMeta) iloc(b []byte) bool {
 		}
 		it.located, it.method = true, method
 		for j := uint16(0); j < ec && !r.bad; j++ {
+			if hm.extents++; hm.extents > maxExtents {
+				return false
+			}
 			r.uN(idxSize)
 			off := base + r.uN(offSize)
 			l := r.uN(lenSize)
