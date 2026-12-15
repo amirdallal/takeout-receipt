@@ -2,10 +2,12 @@ package source
 
 import (
 	"errors"
+	"fmt"
 	"path"
 	"regexp"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 )
 
 // PartName is a parsed zip part name.
@@ -134,22 +136,36 @@ func sameNameBase(name string) (string, int) {
 	return stem[:m[0]] + ext, v
 }
 
-// EditedSuffixes lists the suffixes Google adds to an edited copy's stem. Only the English
-// "-edited" is confirmed (docs/research/tkr-01b-real-export.md); other languages are not yet
-// observed. Changing this list changes RulesVersion.
-var EditedSuffixes = []string{"-edited"}
+// EditedSuffixes lists the suffixes Google adds to an edited copy's stem, in lower case. English
+// "-edited" is confirmed by the real export (tkr-01b); the others are the ones the gap memo
+// (takeout-receipt-dev docs/research/gap-memo.md, "Edited suffix") cites a public source for: de,
+// fr, it, nl, pl, ja, ca. Spanish and Portuguese ("-editado") are unconfirmed there and are left
+// out: an unrecognised suffix keeps the copy an item of its own. Changing this list changes
+// RulesVersion.
+var EditedSuffixes = []string{
+	"-edited", "-bearbeitet", "-modifié", "-modificato", "-bewerkt", "-edytowane", "-編集済み", "-editat",
+}
 
 // RulesVersion is the version of the counting rules (docs/RECEIPT-SPEC.md §2.1
 // run.options.rules_version), including EditedSuffixes and the sidecar pairing rules.
-const RulesVersion = "1"
+//
+// "2" (2026-12-15 audit fixes): localized edited suffixes, Live Photo pairing, edits attach only
+// to an original of the same kind, conflicting and incomplete sidecar groups are uncertain, dates
+// before 1970 are kept, product scoping at an unpacked Takeout folder.
+const RulesVersion = "2"
 
 // editedStem reports the original's stem for an edited copy: "img_005-edited.jpg" -> "img_005".
+// Case is ignored, and "é" matches written either as one code point or as "e" plus a combining
+// accent (a folder unpacked on macOS can hold either), without a Unicode normalization table.
 func editedStem(name string) (string, bool) {
 	stem, _ := splitExt(name)
-	low := strings.ToLower(stem)
 	for _, s := range EditedSuffixes {
-		if len(low) > len(s) && strings.HasSuffix(low, s) {
-			return stem[:len(stem)-len(s)], true
+		for _, form := range []string{s, strings.ReplaceAll(s, "é", "é")} {
+			// Every suffix letter has an upper case of the same byte length, so comparing the
+			// last len(form) bytes of the stem case-insensitively is exact.
+			if cut := len(stem) - len(form); cut > 0 && strings.EqualFold(stem[cut:], form) {
+				return stem[:cut], true
+			}
 		}
 	}
 	return "", false
@@ -194,6 +210,28 @@ func safePath(name string) string {
 		return "unnamed"
 	}
 	return strings.Join(keep, "/")
+}
+
+// escapeInvalid writes each byte of name that is not part of valid UTF-8 as the four characters
+// `\xHH` (A-38). The receipt is JSON, whose encoder turns every invalid byte into U+FFFD, so two
+// names differing only there would print the same. A backslash is escaped too (`\x5c`; only a
+// folder source on Linux can hold one, CheckName refuses it in a zip), so a backslash in a
+// reported path always starts an escape and the original bytes can be told back.
+func escapeInvalid(name string) string {
+	if utf8.ValidString(name) && !strings.Contains(name, `\`) {
+		return name
+	}
+	var b strings.Builder
+	for i := 0; i < len(name); {
+		r, n := utf8.DecodeRuneInString(name[i:])
+		if (r == utf8.RuneError && n == 1) || r == '\\' {
+			fmt.Fprintf(&b, `\x%02x`, name[i])
+		} else {
+			b.WriteString(name[i : i+n])
+		}
+		i += n
+	}
+	return b.String()
 }
 
 // dirBase splits an archive path into its folder and base name.

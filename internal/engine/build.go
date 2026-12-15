@@ -26,10 +26,20 @@ const (
 	CheckUserCount      = "archive.user_count"
 	CheckTargetReach    = "run.target_reachable"
 	CheckRunCompleted   = "run.completed"
+	// Added by the 2026-12-15 audit fixes (TKR-F2).
+	CheckOtherSeries      = "archive.other_series"
+	CheckMetadataReadable = "archive.metadata_readable"
+	CheckLivePairing      = "archive.live_pairing"
+	CheckPhotosScope      = "archive.photos_scope"
 
-	detailTrailingParts = "trailing_parts_undetectable"
-	detailSameName      = "same_name_sidecars_differ"
-	reasonRunIncomplete = "run_incomplete"
+	detailTrailingParts   = "trailing_parts_undetectable"
+	detailSameName        = "same_name_sidecars_differ"
+	detailSidecarsDiffer  = "sidecars_differ"
+	detailOtherSeries     = "other_series_not_read"
+	detailCountUnreliable = "count_unreliable"
+	detailAmbiguousLive   = "ambiguous_live_pairs"
+	detailScopeUnsure     = "products_not_told_apart"
+	reasonRunIncomplete   = "run_incomplete"
 )
 
 type cref struct{ i, j int }
@@ -147,23 +157,37 @@ func (b *builder) checks() []receipt.Check {
 		if unreadable > 0 {
 			rd.Status = receipt.CheckFail
 		}
-		out = append(out, seq, rd)
+		// Another series with the same prefix and stamp was not read (B-1): the receipt cannot
+		// speak for it, so the export check fails. Its part names are in the source description.
+		other := len(b.desc.OtherSeriesParts)
+		series := receipt.Check{ID: CheckOtherSeries, Status: receipt.CheckPass, Observed: count(other), Expected: count(0)}
+		if other > 0 {
+			series.Status, series.Detail = receipt.CheckFail, detailOtherSeries
+		}
+		out = append(out, seq, rd, series)
+	}
+	if !b.opened || b.desc.Kind != source.KindZips {
+		out = append(out, notRun(CheckOtherSeries))
 	}
 	if b.inv == nil {
-		out = append(out, notRun(CheckOrphanSidecars), notRun(CheckSidecarPairing), notRun(CheckUserCount))
+		out = append(out, notRun(CheckOrphanSidecars), notRun(CheckSidecarPairing), notRun(CheckMetadataReadable),
+			notRun(CheckLivePairing), notRun(CheckPhotosScope), notRun(CheckUserCount))
 	} else {
 		c := b.inv.Counts
+		pairing := detailSameName
+		if c.SidecarConflicts > 0 {
+			pairing = detailSidecarsDiffer
+		}
+		scope := receipt.Check{ID: CheckPhotosScope, Status: receipt.CheckPass}
+		if b.inv.ScopeUnsure {
+			scope.Status, scope.Detail = receipt.CheckWarn, detailScopeUnsure
+		}
 		out = append(out,
 			countCheck(CheckOrphanSidecars, c.Orphans, ""),
-			countCheck(CheckSidecarPairing, c.MetadataUncertain, detailSameName))
-		uc := notRun(CheckUserCount)
-		if n := b.cfg.UserCount; n != nil {
-			uc = receipt.Check{ID: CheckUserCount, Status: receipt.CheckPass, Observed: count(c.Items), Expected: count(int(*n))}
-			if int64(c.Items) != *n {
-				uc.Status = receipt.CheckWarn
-			}
-		}
-		out = append(out, uc)
+			countCheck(CheckSidecarPairing, c.MetadataUncertain, pairing),
+			countCheck(CheckMetadataReadable, c.BadMetadata, ""),
+			countCheck(CheckLivePairing, c.AmbiguousLive, detailAmbiguousLive),
+			scope, b.userCount())
 	}
 	reach := notRun(CheckTargetReach)
 	if b.tried {
@@ -177,6 +201,31 @@ func (b *builder) checks() []receipt.Check {
 		done.Status = receipt.CheckFail
 	}
 	return append(out, reach, done)
+}
+
+// userCount compares the number the user entered with the receipt's own item count: every item
+// of the inventory plus the error row of every entry that could not be read (rows.go), so the
+// check and totals.items always agree (A-25). When entries or parts could not be read, the true
+// count is not known: the check warns (detail count_unreliable) even if the numbers agree.
+func (b *builder) userCount() receipt.Check {
+	n := b.cfg.UserCount
+	if n == nil {
+		return receipt.Check{ID: CheckUserCount, Status: receipt.CheckNotRun}
+	}
+	items := len(b.inv.Items) + len(b.entryErrs)
+	c := receipt.Check{ID: CheckUserCount, Status: receipt.CheckPass, Observed: count(items), Expected: count(int(*n))}
+	if int64(items) != *n {
+		c.Status = receipt.CheckWarn
+	}
+	missing, _ := source.MissingParts(b.parts)
+	unreliable := len(b.entryErrs) > 0 || len(missing) > 0
+	for _, p := range b.parts {
+		unreliable = unreliable || !p.Readable
+	}
+	if unreliable {
+		c.Status, c.Detail = receipt.CheckWarn, detailCountUnreliable
+	}
+	return c
 }
 
 // countCheck is pass at 0 and warn (with detail) above, observed n against expected 0.

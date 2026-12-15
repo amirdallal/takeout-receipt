@@ -1,7 +1,7 @@
 package source
 
 import (
-	"bytes"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"io"
@@ -26,8 +26,13 @@ type Sidecar struct {
 	Favorited      bool
 	Archived       bool
 	HasGeo         bool // geoData or geoDataExif holds a non-zero position
+	// BadDate is true when a timestamp field held something that is not a date the receipt can
+	// write (not a number, or outside years 1 to 9999); that field reads as unknown (A-27).
+	BadDate bool
 
-	canon []byte // the whole document re-encoded with sorted keys, to compare two sidecars
+	// digest is the SHA-256 of the whole document re-encoded with sorted keys, to compare two
+	// sidecars. A fixed 32 bytes, not a copy of the document (A-31).
+	digest [sha256.Size]byte
 }
 
 // Album is an album folder's description ("metadata.json").
@@ -41,15 +46,23 @@ type tsField struct {
 	Timestamp string `json:"timestamp"`
 }
 
-func (t *tsField) time() time.Time {
-	if t == nil || t.Timestamp == "" {
-		return time.Time{}
+// Unix seconds of the first and last second the receipt can write (RFC 3339 years 1 to 9999).
+var (
+	minUnix = time.Date(1, 1, 1, 0, 0, 0, 0, time.UTC).Unix()
+	maxUnix = time.Date(9999, 12, 31, 23, 59, 59, 0, time.UTC).Unix()
+)
+
+// time reads a timestamp field. Absent, empty or "0" is unknown. Dates before 1970 are kept (a
+// scanned photo can be older); anything else that is not a writable date is unknown and bad.
+func (t *tsField) time() (_ time.Time, bad bool) {
+	if t == nil || t.Timestamp == "" || t.Timestamp == "0" {
+		return time.Time{}, false
 	}
 	sec, err := strconv.ParseInt(t.Timestamp, 10, 64)
-	if err != nil || sec <= 0 {
-		return time.Time{}
+	if err != nil || sec < minUnix || sec > maxUnix {
+		return time.Time{}, true
 	}
-	return time.Unix(sec, 0).UTC()
+	return time.Unix(sec, 0).UTC(), false
 }
 
 type geoField struct {
@@ -96,23 +109,27 @@ const (
 	jsonOther jsonKind = iota
 	jsonSidecar
 	jsonAlbum
+	jsonBroken // not valid JSON, or a field of the wrong type
 )
 
 func parseJSON(b []byte) (jsonKind, *Sidecar, string) {
 	var d sidecarDoc
 	if err := json.Unmarshal(b, &d); err != nil {
-		return jsonOther, nil, ""
+		return jsonBroken, nil, ""
 	}
 	if d.PhotoTakenTime != nil || d.CreationTime != nil {
+		created, bad1 := d.CreationTime.time()
+		taken, bad2 := d.PhotoTakenTime.time()
 		sc := &Sidecar{
 			Description:    d.Description,
-			CreationTime:   d.CreationTime.time(),
-			PhotoTakenTime: d.PhotoTakenTime.time(),
+			CreationTime:   created,
+			PhotoTakenTime: taken,
 			URL:            d.URL,
 			Favorited:      d.Favorited,
 			Archived:       d.Archived,
 			HasGeo:         nonZero(d.GeoData) || nonZero(d.GeoDataExif),
-			canon:          canonical(b),
+			BadDate:        bad1 || bad2,
+			digest:         sha256.Sum256(canonical(b)),
 		}
 		if d.Title != nil {
 			sc.Title = *d.Title
@@ -142,4 +159,4 @@ func canonical(b []byte) []byte {
 }
 
 // sameSidecar reports whether two sidecars hold the same document.
-func sameSidecar(a, b *Sidecar) bool { return bytes.Equal(a.canon, b.canon) }
+func sameSidecar(a, b *Sidecar) bool { return a.digest == b.digest }

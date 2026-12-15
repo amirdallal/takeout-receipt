@@ -74,7 +74,7 @@ func checkIdentities(t *testing.T, c source.Counts) {
 	if got := c.MediaFiles + c.Sidecars + c.AlbumMetadata + c.OtherFiles + c.Unreadable; got != c.Entries {
 		t.Errorf("entry buckets add to %d, want %d: %+v", got, c.Entries, c)
 	}
-	if got := c.Items + c.AlbumCopies + c.OtherCopies + c.EditedCopies; got != c.MediaFiles {
+	if got := c.Items + c.AlbumCopies + c.OtherCopies + c.EditedCopies + c.MotionFiles; got != c.MediaFiles {
 		t.Errorf("media buckets add to %d, want %d: %+v", got, c.MediaFiles, c)
 	}
 }
