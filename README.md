@@ -52,9 +52,13 @@ Then, in three steps:
 
 You see a summary in the terminal, and two files appear in the folder you ran it from:
 `takeout-receipt.html`, the report to open in a browser, and `takeout-receipt.json`, the receipt
-it was made from (`--out` and `--html` choose other names). The exit code is 0 when every item
-was found, 1 when something needs a look, 2 when items are missing or the export itself is
-incomplete, and 3 when the check did not finish.
+it was made from (`--out` and `--html` choose other names). The exit code is 0 only when every
+item was found, no item needs a look and no check on the export raised a warning; 1 when
+nothing is missing but something needs a look (an item only probably found, or a warning such
+as your typed count differing); 2 when items are missing, the export itself is incomplete, or it
+holds no items at all; 3 when the check did not finish; and 64 when the command line was wrong,
+for example an output file inside the export or the target folder. It refuses to run when the
+unpacked export and the target are the same folder or one is inside the other.
 
 ## Who it is for, and who it is not for
 
@@ -123,7 +127,9 @@ takeout-receipt check --takeout takeout-20261214T190939Z-1-001.zip --target "My 
 
 Besides the full report, it writes `takeout-receipt.share.html` and `takeout-receipt.share.json`:
 the same counts, checks and results, with every file name, folder, album, date and size
-removed, so you can post them when you ask for help.
+removed, so you can post them when you ask for help. The run's times, its receipt number, the
+tool's commit and your computer's system are left out too; the shareable copy gets a new
+receipt number of its own, and any value this version does not know is shown as "other".
 
 ### Rebuild the report from a receipt
 
@@ -136,7 +142,10 @@ Report: takeout-receipt.share.html
 ```
 
 `render` reads a receipt written earlier, by this or an older version, and writes its report.
-`--out` names the file; without `--share` it writes the full report.
+`--out` names the file; without `--share` it writes the full report. It works the counts and
+the verdict out again from the receipt's rows, and refuses a receipt whose verdict disagrees with
+them. It reads the whole receipt into memory: allow about five times the receipt file's size (a
+receipt of 200,000 items, about 190 MB, took about 1 GB in a test).
 
 ## What the receipt means
 
@@ -147,10 +156,14 @@ Each item gets one result:
 | Found: the same file | a file in your folder has exactly the same bytes |
 | Found: the same picture, its details changed | the image or video data is the same, but its metadata (such as the date) was rewritten |
 | Probably the same: please check | same name, size and time taken, but not the same content: look at it yourself |
-| Partly found | the photo is there, but its motion video or edited copy is not |
+| Partly found | the photo is there, but its motion video or edited copy is not, or could not be read |
 | Not found | nothing in your folder matches it |
 | Skipped | the importer you used would not take this kind of file; v0.1 ships no importer profile, so nothing is skipped yet |
 | Could not be read | the file in the export is damaged or unreadable |
+
+An item counts once, in one row. When its original was found but its edited copy was only
+probably found, it is counted as found and still listed among the items to look at, with the
+edited copy named.
 
 The report also checks the export itself: gaps in the zip part numbers, parts that do not open,
 metadata files with no photo, photos sharing a name whose metadata cannot be told apart, and your
@@ -167,8 +180,8 @@ an edited copy counts with its original. The full format is in
   so a gap is found but a missing final part is not. Download every part Google offers.
 - **Some cases are untested on real exports.** Items in the trash, Live and Motion photos, and
   exports split over several zip parts have only been tested on synthetic data. One real export
-  of 32 items was checked during research
-  ([`docs/research/tkr-01b-real-export.md`](docs/research/tkr-01b-real-export.md)).
+  of 32 items was checked during development; that export and its notes are private and not
+  part of this repository.
 - **It compares with a plain folder only.** For an Immich server,
   [immich-audit](https://github.com/sethboyd09/immich-audit) compares a Takeout with Immich.
 - **If your copy is untouched, you may not need it.** When the files kept Google's folder layout
@@ -182,21 +195,26 @@ an edited copy counts with its original. The full format is in
 
 - **Offline.** It makes no network connection at all: no telemetry, no update check.
 - **Read-only.** It never changes, moves or deletes a file, and it refuses to write its receipt
-  or report inside your photo folder.
+  or report inside your photo folder or the export, or over a zip part, even through a link or
+  a different spelling of the folder name.
 - **Your disk layout stays with you.** The receipt holds paths inside the export, never a full
-  path on your disk. `--share` also removes names, folders, albums, dates and sizes.
+  path on your disk. `--share` also removes names, folders, albums, dates, sizes, the run's
+  times and your computer's system.
 - **The report is one plain file.** No scripts, no images, nothing loaded from the internet.
 
 ## How AI was used
 
 The code, tests and documents were generated by Claude (Anthropic) in coding sessions directed
 by the maintainer. The maintainer decided the scope, the public promise and the design decisions
-recorded in [`docs/DECISIONS.md`](docs/DECISIONS.md); each change landed as a pull request that
-had to pass every check below. Not every line was reviewed by hand, so the claims rest on tests that run on every change on Linux, macOS and Windows: the matcher, the
-counting rules and the receipt schema each have their own tests, an end-to-end test runs the
-built program on a synthetic export, and the report is checked against golden files and with
-hostile file names. The payload hash was compared with ExifTool on a real export
-([`docs/research/payload-hash-vs-exiftool.md`](docs/research/payload-hash-vs-exiftool.md)).
+recorded in [`docs/DECISIONS.md`](docs/DECISIONS.md). Development happened in a private
+repository; this repository's history starts from one commit holding the result, and later
+changes land as pull requests that must pass every check below. Two outside reviews of that
+first commit found problems that were then fixed, each with a test named after the finding. Not
+every line was reviewed by hand, so the claims rest on tests that run on every change on Linux,
+macOS and Windows: the matcher, the counting rules and the receipt schema each have their own
+tests, an end-to-end test runs the built program on a synthetic export, and the report is
+checked against golden files and with hostile file names. During development the payload hash
+was compared with ExifTool on a real export; those notes are private.
 
 ## Contributing, security, licence, citation
 

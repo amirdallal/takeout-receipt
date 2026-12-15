@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -74,8 +75,15 @@ func TestExitCodeCoversEveryOutcome(t *testing.T) {
 	}
 }
 
-func TestInside(t *testing.T) {
+func TestWithin(t *testing.T) {
 	d := t.TempDir()
+	root, err := os.Stat(d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(d+"-other", 0o755); err != nil {
+		t.Fatal(err)
+	}
 	for file, want := range map[string]bool{
 		filepath.Join(d, "r.json"):              true,
 		filepath.Join(d, "sub", "r.json"):       true,
@@ -83,8 +91,9 @@ func TestInside(t *testing.T) {
 		filepath.Join(d+"-other", "r.json"):     false,
 		filepath.Join(d, "..", "..x", "r.json"): false,
 	} {
-		if got := inside(file, d); got != want {
-			t.Errorf("inside(%q) = %v, want %v", file, got, want)
+		got, err := within(file, root)
+		if err != nil || got != want {
+			t.Errorf("within(%q) = %v, %v; want %v", file, got, err, want)
 		}
 	}
 }

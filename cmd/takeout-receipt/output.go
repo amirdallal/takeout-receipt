@@ -8,6 +8,7 @@ import (
 
 	"github.com/amirdallal/takeout-receipt/internal/engine"
 	"github.com/amirdallal/takeout-receipt/internal/receipt"
+	"github.com/amirdallal/takeout-receipt/internal/render"
 )
 
 // progress prints run progress to stderr. Event is called from worker goroutines.
@@ -76,29 +77,37 @@ func summary(w io.Writer, r *receipt.Receipt) {
 	if r.Verdict.Outcome == receipt.OutcomeAllAccountedFor {
 		fmt.Fprintf(w, "All %d items in this export were found in the target folder.\n", t.Items)
 	}
+	if t.Items == 0 {
+		fmt.Fprintln(w, "The export holds no photos or videos, so nothing could be checked. Make sure you gave the right zip part or folder.")
+	}
 	fmt.Fprintln(w, "This compares this Takeout export only: it cannot see items Google did not include in it.")
 
 	fmt.Fprintf(w, "\nItems in this export: %d\n", t.Items)
-	rows := []struct {
-		label string
-		n     int
-	}{
-		{"found, same file", t.ByLevel.Exact},
-		{"found, same picture with changed metadata", t.ByLevel.Content},
-		{"probably the same, please check", t.ByLevel.Probable},
-		{"partly found (an edited copy is missing)", t.ByStatus.Partial},
-		{"not found", t.ByStatus.Lost},
-		{"skipped by the importer", t.ByStatus.Skipped},
-		{"could not be read", t.ByStatus.Error},
-		{"not checked", t.ByStatus.NotChecked},
+	// The same exclusive rows as the HTML report, so they add up to the number of items
+	// (review A F-36, review B F-7).
+	var n [render.Buckets]int
+	for i := range r.Items {
+		n[render.Bucket(&r.Items[i])]++
 	}
-	for _, row := range rows {
-		if row.n > 0 {
-			fmt.Fprintf(w, "  %-44s %d\n", row.label+":", row.n)
+	for i, label := range bucketLabels {
+		if n[i] > 0 {
+			fmt.Fprintf(w, "  %-44s %d\n", label+":", n[i])
 		}
 	}
 	checks(w, r.Checks)
 	missing(w, r.Items)
+}
+
+// bucketLabels name render.Bucket's rows, in its order.
+var bucketLabels = [render.Buckets]string{
+	"found, same file",
+	"found, same picture with changed metadata",
+	"probably the same, please check",
+	"partly found (part of it is missing or unread)",
+	"not found",
+	"skipped by the importer",
+	"could not be read",
+	"not checked",
 }
 
 func checks(w io.Writer, cs []receipt.Check) {
@@ -147,22 +156,27 @@ func checkText(c receipt.Check) string {
 	case engine.CheckRunCompleted:
 		return "The check was stopped before it finished."
 	}
-	return fmt.Sprintf("%s: %s", c.ID, c.Status)
+	return render.Visible(fmt.Sprintf("%s: %s", c.ID, c.Status))
 }
 
-// missing lists items not found or not readable, by their path in the export.
+// missing lists the files to look at by their path in the export: not found, not readable,
+// skipped, or only probably found. Every untrusted value goes through render.Visible, so a name
+// cannot add lines or send control sequences to the terminal (review A, F-20).
 func missing(w io.Writer, items []receipt.Item) {
 	const limit = 50
 	var lines []string
 	for _, it := range items {
 		for _, c := range it.Components {
-			switch c.Status {
-			case receipt.StatusLost:
-				lines = append(lines, "not found:        "+c.Path)
-			case receipt.StatusError:
-				lines = append(lines, "could not read:   "+c.Path+" ("+c.Match.Reason+")")
-			case receipt.StatusSkipped:
-				lines = append(lines, "skipped:          "+c.Path+" ("+c.Match.Reason+")")
+			p, why := render.Visible(c.Path), render.Visible(c.Match.Reason)
+			switch {
+			case c.Status == receipt.StatusLost:
+				lines = append(lines, "not found:        "+p)
+			case c.Status == receipt.StatusError:
+				lines = append(lines, "could not read:   "+p+" ("+why+")")
+			case c.Status == receipt.StatusSkipped:
+				lines = append(lines, "skipped:          "+p+" ("+why+")")
+			case c.Status == receipt.StatusMatched && c.Match.Level == receipt.LevelProbable:
+				lines = append(lines, "probably the same, please check: "+p)
 			}
 		}
 	}

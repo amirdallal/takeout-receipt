@@ -11,8 +11,9 @@ import "time"
 // Format is the value of the top-level "format" key.
 const Format = "takeout-receipt"
 
-// SchemaVersion is the MAJOR.MINOR schema version this package writes.
-const SchemaVersion = "1.0"
+// SchemaVersion is the MAJOR.MINOR schema version this package writes. 1.1 gave shareable
+// copies their own shape (no run times, platform, commit or sizes; docs/RECEIPT-SPEC.md §9).
+const SchemaVersion = "1.1"
 
 // Receipt is one complete receipt. Items is declared last so it is encoded as the last key,
 // which lets readers stream rows.
@@ -32,9 +33,9 @@ type Receipt struct {
 type Run struct {
 	ID         string    `json:"id"`
 	Tool       Tool      `json:"tool"`
-	Platform   Platform  `json:"platform"`
-	StartedAt  time.Time `json:"started_at"`
-	FinishedAt time.Time `json:"finished_at"`
+	Platform   Platform  `json:"platform,omitzero"`    // absent in a shareable copy
+	StartedAt  time.Time `json:"started_at,omitzero"`  // absent in a shareable copy
+	FinishedAt time.Time `json:"finished_at,omitzero"` // absent in a shareable copy
 	Completed  bool      `json:"completed"`
 	Redaction  Redaction `json:"redaction"`
 	Options    Options   `json:"options"`

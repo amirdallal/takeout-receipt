@@ -29,7 +29,7 @@ const (
 type view struct {
 	Title, Outcome, Headline string
 	Lead                     []string
-	Shared                   bool
+	Shared, Empty            bool
 	Items                    int
 	Counts                   []countRow
 	Flags                    []string
@@ -65,6 +65,10 @@ func buildView(r *receipt.Receipt, o Options) *view {
 	}
 	if r.Verdict.Outcome == receipt.OutcomeAllAccountedFor {
 		v.Lead = append(v.Lead, sprintf("All %d items in this export were found in %s.", r.Totals.Items, folderName(r)))
+	}
+	if r.Totals.Items == 0 {
+		v.Empty = true
+		v.Lead = append(v.Lead, emptyEN)
 	}
 	v.Lead = append(v.Lead, scopeEN, keepEN)
 	if shared {
@@ -118,9 +122,18 @@ func buildView(r *receipt.Receipt, o Options) *view {
 			v.Checks = append(v.Checks, row)
 		}
 	}
-	v.Facts = facts(r, loc)
+	v.Facts = facts(r, loc, shared)
 	return v
 }
+
+// Buckets is the number of rows of the counts table.
+const Buckets = len(countLabelsEN)
+
+// Bucket places an item in exactly one row of the counts table, so the rows add up to the
+// number of items: 0 found exact, 1 found content, 2 probable, 3 partial, 4 lost, 5 skipped,
+// 6 error, 7 not checked. A partial item is counted as partial only. Every human-facing
+// presentation of the counts uses it (the HTML report and the terminal summary).
+func Bucket(it *receipt.Item) int { return bucket(it) }
 
 // bucket places an item in one row of the counts table (countLabelsEN), so the rows add up.
 func bucket(it *receipt.Item) int {
@@ -164,16 +177,24 @@ func groupOf(it *receipt.Item) group {
 	return groupNotChecked
 }
 
+// sortAttention orders rows worst group first, keeping the order within a group. It is one pass
+// into a list per group and one concatenation: a failure report can hold every item.
 func sortAttention(rows []itemRow) {
-	order := map[string]int{}
+	order := make(map[string]group, len(groupEN))
 	for g, s := range groupEN {
-		order[s] = int(g)
+		order[s] = g
 	}
-	// Insertion sort: stable, and attention lists are short next to the found list.
-	for i := 1; i < len(rows); i++ {
-		for j := i; j > 0 && order[rows[j].Group] < order[rows[j-1].Group]; j-- {
-			rows[j], rows[j-1] = rows[j-1], rows[j]
+	var by [groupNone + 1][]itemRow
+	for _, r := range rows {
+		g, ok := order[r.Group]
+		if !ok {
+			g = groupNone
 		}
+		by[g] = append(by[g], r)
+	}
+	i := 0
+	for _, list := range by {
+		i += copy(rows[i:], list)
 	}
 }
 
@@ -245,7 +266,12 @@ func itemWhat(it *receipt.Item, loc *time.Location) string {
 				parts = append(parts, "In the folder: "+visible(t.Path))
 			}
 		}
-		if c.Role == receipt.RoleEdited && c.Status == receipt.StatusMatched && c.Role != dc.Role {
+		other := c.Role != dc.Role && c.Status == receipt.StatusMatched
+		switch {
+		case other && c.Match.Level == receipt.LevelProbable:
+			// Say which part was only probably found (review A, F-5).
+			parts = append(parts, sprintf("%s (.%s): %s", roleText(c.Role), visible(c.Ext), reasonText(c.Match.Reason)))
+		case other && c.Role == receipt.RoleEdited:
 			parts = append(parts, "Its edited copy was found too.")
 		}
 	}

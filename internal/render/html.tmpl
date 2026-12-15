@@ -78,15 +78,15 @@ ul{padding-left:1.25rem}
 {{range .Attention}}<tr><td>{{.Group}}</td><td class="name">{{.Name}}<br><span class="note">{{.Kind}}</span></td><td class="where">{{.Where}}</td><td>{{.What}}</td></tr>
 {{end}}</tbody>
 </table>
+{{else if .Empty}}<p>None: the export holds no items.</p>
 {{else}}<p>None: every item was found.</p>
 {{end}}</section>
 <section aria-labelledby="checks">
-<h2 id="checks">Checks on the export</h2>
+<h2 id="checks">{{if .FailChecks}}Other checks on the export{{else}}Checks on the export{{end}}</h2>
 <table>
 <thead><tr><th scope="col">Result</th><th scope="col">What was found</th></tr></thead>
 <tbody>
-{{range .FailChecks}}<tr><td><span class="tag {{.Class}}">{{.Status}}</span></td><td>{{.Text}}</td></tr>
-{{end}}{{range .Checks}}<tr><td><span class="tag {{.Class}}">{{.Status}}</span></td><td>{{.Text}}</td></tr>
+{{range .Checks}}<tr><td><span class="tag {{.Class}}">{{.Status}}</span></td><td>{{.Text}}</td></tr>
 {{end}}</tbody>
 </table>
 </section>

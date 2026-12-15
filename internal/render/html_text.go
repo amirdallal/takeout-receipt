@@ -9,22 +9,28 @@ import (
 	"github.com/amirdallal/takeout-receipt/internal/receipt"
 )
 
-// facts is the "About this receipt" list. A shareable copy has no names, so none are shown.
-func facts(r *receipt.Receipt, loc *time.Location) []fact {
+// facts is the "About this receipt" list. A shareable copy has no names, no date, no commit and
+// no receipt number, so none are shown, even when an older shareable copy still carries them.
+func facts(r *receipt.Receipt, loc *time.Location, shared bool) []fact {
 	src := many(r.Source.PartsCount, "zip part", "zip parts")
 	if r.Source.Kind == receipt.SourceFolder {
 		src = "an unpacked folder"
 	}
-	fs := []fact{
-		{"Checked", r.Run.FinishedAt.In(loc).Format("2 January 2006, 15:04 MST")},
-		{"Export", sprintf("%s holding %s, of which %s", src, many(r.Source.EntriesTotal, "file", "files"),
-			many(r.Source.SidecarsTotal, "metadata file", "metadata files"))},
-		{"Folder", sprintf("%s, %s", folderName(r), many(r.Target.AssetsTotal, "file", "files"))},
+	var fs []fact
+	if !shared {
+		fs = append(fs, fact{"Checked", r.Run.FinishedAt.In(loc).Format("2 January 2006, 15:04 MST")})
 	}
-	if r.Source.Name != "" {
-		fs[1].Value = visible(r.Source.Name) + ": " + fs[1].Value
+	export := sprintf("%s holding %s, of which %s", src, many(r.Source.EntriesTotal, "file", "files"),
+		many(r.Source.SidecarsTotal, "metadata file", "metadata files"))
+	if r.Source.Name != "" && !shared {
+		export = visible(r.Source.Name) + ": " + export
 	}
+	fs = append(fs, fact{"Export", export},
+		fact{"Folder", sprintf("%s, %s", folderName(r), many(r.Target.AssetsTotal, "file", "files"))})
 	bi := visible(r.Run.Tool.Name + " " + r.Run.Tool.Version)
+	if shared {
+		return append(fs, fact{"Made by", bi})
+	}
 	if r.Run.Tool.Commit != "" {
 		bi += " (" + visible(r.Run.Tool.Commit) + ")"
 	}
@@ -85,6 +91,11 @@ func location(tz string) *time.Location {
 	}
 	return time.UTC
 }
+
+// Visible makes control and bidi characters readable for any human-facing output, the terminal
+// included: "[U+000A]" instead of a line break, so an untrusted name cannot add lines, move
+// the cursor or reorder the text around it.
+func Visible(s string) string { return visible(s) }
 
 // visible makes control characters and bidi controls readable instead of active, so a file name
 // cannot hide or reorder the text around it (ARCHITECTURE.md, Security). HTML escaping is left

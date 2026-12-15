@@ -1,5 +1,7 @@
 package receipt
 
+import "fmt"
+
 // Derive fills every derived field of r from its rows and checks: each item's status, level and
 // review flag, the totals, and the verdict (docs/RECEIPT-SPEC.md §5.3, §7, §8). Producers call it
 // once, after the rows are final and before Encode. It must not be called on a redacted receipt,
@@ -11,6 +13,25 @@ func Derive(r *Receipt) {
 	}
 	r.Totals = deriveTotals(r.Items)
 	r.Verdict = Verdict{Outcome: deriveOutcome(r)}
+}
+
+// Recheck is for a receipt read from a file: it returns a copy whose item fields, totals and
+// verdict are derived again from the rows (docs/RECEIPT-SPEC.md §7, §8), and refuses the receipt
+// when its stored verdict differs from the derived one, so a hand-edited or damaged receipt can
+// never be shown as a success. r is not modified. A shareable copy keeps its stored byte total
+// and matched-asset count, which its rows can no longer give.
+func Recheck(r *Receipt) (*Receipt, error) {
+	out := *r
+	out.Items = make([]Item, len(r.Items))
+	copy(out.Items, r.Items)
+	Derive(&out)
+	if out.Run.Redaction == RedactionShare {
+		out.Totals.Bytes, out.Totals.TargetAssetsMatched = r.Totals.Bytes, r.Totals.TargetAssetsMatched
+	}
+	if out.Verdict != r.Verdict {
+		return nil, fmt.Errorf("%w: the receipt says %q but its rows give %q", ErrInvalid, r.Verdict.Outcome, out.Verdict.Outcome)
+	}
+	return &out, nil
 }
 
 // decidingComponent returns the component that decides an item's level: the primary one, or the
@@ -45,6 +66,11 @@ func deriveItem(it *Item) (Status, Level, bool) {
 	review := level == LevelProbable ||
 		status == StatusPartial || status == StatusSkipped || status == StatusNotChecked
 	for _, c := range it.Components {
+		// Any probable component needs a person, not only the deciding one: an exact original
+		// must not hide an edited copy that was only probably found (review A, F-5).
+		if c.Match.Level == LevelProbable {
+			review = true
+		}
 		if c.Status == StatusMatched && c.Match.Target != nil && c.Match.Target.State != StateActive {
 			review = true
 		}
@@ -111,7 +137,8 @@ func deriveOutcome(r *Receipt) Outcome {
 			warn = true
 		}
 	}
-	if r.Totals.ByStatus.Lost > 0 || r.Totals.ByStatus.Error > 0 {
+	// An export with no item proves nothing arrived; it is never a success (review A, F-8).
+	if r.Totals.Items == 0 || r.Totals.ByStatus.Lost > 0 || r.Totals.ByStatus.Error > 0 {
 		return OutcomeItemsMissing
 	}
 	if r.Totals.NeedsReview > 0 || warn {

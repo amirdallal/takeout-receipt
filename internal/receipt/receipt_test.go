@@ -165,11 +165,16 @@ func TestEncodeRefusesBrokenInvariants(t *testing.T) {
 
 func TestDecodeIsTolerant(t *testing.T) {
 	b := encodeOK(t, sampleReceipt())
-	newer := strings.Replace(string(b), `"schema_version":"1.0"`, `"schema_version":"1.7","future_field":true`, 1)
+	mine := `"schema_version":"` + SchemaVersion + `"`
+	newer := strings.Replace(string(b), mine, `"schema_version":"1.7","future_field":true`, 1)
 	if _, err := Decode(strings.NewReader(newer)); err != nil {
-		t.Fatalf("a 1.0 reader must read a 1.7 receipt: %v", err)
+		t.Fatalf("a %s reader must read a 1.7 receipt: %v", SchemaVersion, err)
 	}
-	v2 := strings.Replace(string(b), `"schema_version":"1.0"`, `"schema_version":"2.0"`, 1)
+	older := strings.Replace(string(b), mine, `"schema_version":"1.0"`, 1)
+	if _, err := Decode(strings.NewReader(older)); err != nil {
+		t.Fatalf("a 1.0 receipt must still be readable: %v", err)
+	}
+	v2 := strings.Replace(string(b), mine, `"schema_version":"2.0"`, 1)
 	if _, err := Decode(strings.NewReader(v2)); err == nil {
 		t.Fatal("Decode accepted a 2.x receipt")
 	}
@@ -178,12 +183,19 @@ func TestDecodeIsTolerant(t *testing.T) {
 // shareEnvelope turns a decoded full receipt into a valid share-mode one with no items, so each
 // share case adds back exactly one forbidden field.
 func shareEnvelope(m map[string]any) {
-	obj(m, "run")["redaction"] = "share"
+	run := obj(m, "run")
+	run["redaction"] = "share"
+	delete(run, "started_at")
+	delete(run, "finished_at")
+	delete(run, "platform")
+	delete(obj(run, "tool"), "commit")
+	delete(obj(m, "totals"), "bytes")
 	src, tgt := obj(m, "source"), obj(m, "target")
 	delete(src, "name")
 	delete(src, "export_stamp")
 	for _, p := range src["parts"].([]any) {
 		delete(p.(map[string]any), "name")
+		delete(p.(map[string]any), "size_bytes")
 	}
 	delete(tgt, "name")
 	delete(tgt, "server_version")

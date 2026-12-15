@@ -36,6 +36,8 @@ const (
 	keepEN   = "Keep your Takeout files until you have looked at every item this page lists."
 	sharedEN = "This is a shareable copy: file names, folders, albums, dates and sizes were removed. " +
 		"Items are shown by number and file type only."
+	emptyEN = "The export holds no photos or videos, so nothing could be checked. " +
+		"Make sure you gave the right zip part or folder."
 )
 
 // cannotSeeEN is the "what this receipt cannot see" list (RECEIPT-SPEC.md §1).
