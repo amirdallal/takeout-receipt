@@ -144,7 +144,7 @@ func runCheck(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 		outs = append(outs, sharePath(f.out), shareHTMLPath(f.out))
 	}
 	if msg := guardCheck(f.takeout, f.target, outs); msg != "" {
-		return usageError(stderr, fs, "%s", msg)
+		return usageError(stderr, fs, "%s", render.Visible(msg))
 	}
 	cfg := engine.Config{
 		TakeoutPath: f.takeout, Target: engine.FolderTarget(f.target), Importer: f.importer,

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/amirdallal/takeout-receipt/internal/receipt"
+	"github.com/amirdallal/takeout-receipt/internal/render"
 )
 
 // Tests named after the findings of the 2026-12-15 outside audits (review A "A-n", review B
@@ -83,6 +84,11 @@ func TestA20TerminalShowsControlCharacters(t *testing.T) {
 	if !strings.Contains(out, "[U+000A]") || !strings.Contains(out, "[U+001B]") {
 		t.Fatalf("control characters are not shown:\n%q", out)
 	}
+	// Advisor: a byte that is not UTF-8 (0x9B is CSI on some terminals) and the Unicode line
+	// and paragraph separators are shown too.
+	if got := render.Visible("a\x9b2Jb c d\xffé"); got != "a[0x9B]2Jb[U+2028]c[U+2029]d[0xFF]é" {
+		t.Fatalf("Visible = %q", got)
+	}
 }
 
 // A-37, B-12: the private research notes are not in the repository and nothing links to them;
@@ -121,5 +127,21 @@ func TestB17SpecDoesNotPromiseSHA1(t *testing.T) {
 	spec, _ := os.ReadFile("../../docs/RECEIPT-SPEC.md")
 	if bytes.Contains(spec, []byte("both computed in one pass")) {
 		t.Error("RECEIPT-SPEC says sha256 and sha1 are both computed")
+	}
+}
+
+// A-5 (advisor): files only probably found never push a missing file past the 50-line cap.
+func TestA5TerminalListsMissingBeforeProbable(t *testing.T) {
+	var items []receipt.Item
+	for i := range 60 {
+		items = append(items, receipt.Item{ID: fmt.Sprintf("i%d", i+1), Kind: "photo", Components: []receipt.Component{
+			tcomp(receipt.RolePrimary, receipt.StatusMatched, receipt.LevelProbable, "similar_picture", fmt.Sprintf("p%d.jpg", i))}})
+	}
+	items = append(items, receipt.Item{ID: "i61", Kind: "photo", Components: []receipt.Component{
+		tcomp(receipt.RolePrimary, receipt.StatusLost, receipt.LevelNone, "not_found", "gone.jpg")}})
+	var b bytes.Buffer
+	missing(&b, items)
+	if !strings.Contains(b.String(), "not found:        gone.jpg") {
+		t.Fatalf("the missing file is hidden behind the cap:\n%s", b.String())
 	}
 }

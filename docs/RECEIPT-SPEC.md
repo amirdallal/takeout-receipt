@@ -265,4 +265,8 @@ commit or receipt number for a share-mode receipt.
   the file's size.
 * **1.1** (this version): share-mode receipts lost `run.started_at`, `run.finished_at`,
   `run.platform`, `run.tool.commit`, `source.parts[].size_bytes` and `totals.bytes` (each now
-  required in full receipts only), and the review rule of §7 counts every probable component.
+  required in full receipts only), the review rule of §7 counts every probable component, and
+  an empty export fails (`archive.has_items`). These are not additive: 1.1 is the one exception
+  to the rule above, made before the format had any outside consumer. A consumer reading a 1.0
+  receipt checks its verdict under the 1.0 rules, then shows the verdict the 1.1 rules give and
+  says that it was worked out again.

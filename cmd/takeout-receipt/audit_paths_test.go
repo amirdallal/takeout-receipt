@@ -163,3 +163,39 @@ func TestB9OutputGuardResolvesAliases(t *testing.T) {
 		t.Fatal("a receipt was written inside the target")
 	}
 }
+
+// A-2 (advisor): an output that cannot be written is refused before the check runs, not after
+// it, and on Windows a ':' in a file name (an alternate data stream) is refused.
+func TestA2UnwritableOutputRefusedFirst(t *testing.T) {
+	root := t.TempDir()
+	src := writeTree(t, filepath.Join(root, "export"), map[string][]byte{"a.png": png1(10)})
+	tgt := writeTree(t, filepath.Join(root, "target"), map[string][]byte{"a.png": png1(10)})
+	outDir := t.TempDir()
+	bad := [][]string{
+		{"--out", outDir},
+		{"--out", filepath.Join(outDir, "no-such-folder", "r.json")},
+	}
+	if runtime.GOOS == "windows" {
+		bad = append(bad, []string{"--out", filepath.Join(outDir, "r.json:hidden")})
+	}
+	for _, args := range bad {
+		code, _, stderr := runArgs(t, append([]string{"check", "--takeout", src, "--target", tgt}, args...)...)
+		if code != exitUsage {
+			t.Errorf("check %v: exit %d, want %d (%s)", args, code, exitUsage, stderr)
+		}
+	}
+	in := filepath.Join(outDir, "r.json")
+	if code, _, stderr := runArgs(t, "check", "--takeout", src, "--target", tgt, "--out", in); code != exitAllAccountedFor {
+		t.Fatalf("check: exit %d (%s)", code, stderr)
+	}
+	code, _, stderr := runArgs(t, "render", "--in", in, "--out", filepath.Join(outDir, "nope", "r.html"))
+	if code != exitUsage {
+		t.Errorf("render to a missing folder: exit %d (%s)", code, stderr)
+	}
+	entries, _ := os.ReadDir(outDir)
+	for _, e := range entries {
+		if strings.HasPrefix(e.Name(), ".takeout-receipt-probe-") {
+			t.Errorf("probe file left behind: %s", e.Name())
+		}
+	}
+}

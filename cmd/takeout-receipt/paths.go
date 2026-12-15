@@ -185,5 +185,32 @@ func guardCheck(takeout, target string, outs []string) string {
 			}
 		}
 	}
+	// Only now, with every output known to lie outside both inputs, may a probe file be made.
+	for _, o := range outs {
+		if msg := writable(o); msg != "" {
+			return msg
+		}
+	}
+	return ""
+}
+
+// writable refuses an output that cannot be written before the check runs, so a long run does
+// not end in exit 3 for a typing slip (advisor review): its folder must exist and take a new
+// file, the path must not be a folder, and on Windows its name must not hold ':', which names
+// an alternate data stream of another file there.
+func writable(o string) string {
+	if runtime.GOOS == "windows" && strings.ContainsRune(filepath.Base(o), ':') {
+		return fmt.Sprintf("%s: a file name must not contain ':'", o)
+	}
+	if fi, err := os.Stat(o); err == nil && fi.IsDir() {
+		return fmt.Sprintf("%s is a folder: give a file name", o)
+	}
+	dir := filepath.Dir(o)
+	probe, err := os.CreateTemp(dir, ".takeout-receipt-probe-*")
+	if err != nil {
+		return fmt.Sprintf("cannot write in %s: %v", dir, err)
+	}
+	probe.Close()
+	os.Remove(probe.Name())
 	return ""
 }

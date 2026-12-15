@@ -140,6 +140,32 @@ func TestA8HTMLEmptyExport(t *testing.T) {
 	}
 }
 
+// The checks TKR-F2 added (archive.other_series, metadata_readable, live_pairing, photos_scope)
+// and its new details are worded, in every status, never "Other check".
+func TestNewChecksAreWorded(t *testing.T) {
+	two := ptr[int64](2)
+	cases := []receipt.Check{
+		{ID: checkOtherSeries, Status: receipt.CheckPass}, {ID: checkOtherSeries, Status: receipt.CheckFail, Observed: two, Detail: "other_series_not_read"},
+		{ID: checkMetadata, Status: receipt.CheckPass}, {ID: checkMetadata, Status: receipt.CheckWarn, Observed: two},
+		{ID: checkLivePairing, Status: receipt.CheckPass}, {ID: checkLivePairing, Status: receipt.CheckWarn, Observed: two, Detail: "ambiguous_live_pairs"},
+		{ID: checkPhotosScope, Status: receipt.CheckPass}, {ID: checkPhotosScope, Status: receipt.CheckWarn, Detail: "products_not_told_apart"},
+		{ID: checkSidecarPairing, Status: receipt.CheckWarn, Observed: two, Detail: "sidecars_differ"},
+		{ID: checkUserCount, Status: receipt.CheckWarn, Observed: two, Expected: two, Detail: "count_unreliable"},
+	}
+	for _, c := range cases {
+		s := checkTextEN(c)
+		if strings.HasPrefix(s, "Other check") || strings.Contains(strings.ToLower(s), "google's count") {
+			t.Errorf("%s/%s/%s: %q", c.ID, c.Status, c.Detail, s)
+		}
+	}
+	if s := checkTextEN(cases[len(cases)-1]); !strings.Contains(s, "may be off") || !strings.Contains(s, "the same as the number you entered") {
+		t.Errorf("user_count with an unreliable count: %q", s)
+	}
+	if s := checkTextEN(cases[len(cases)-2]); !strings.Contains(s, "more than one metadata file") {
+		t.Errorf("sidecar_pairing sidecars_differ: %q", s)
+	}
+}
+
 // B-18: a failed check is listed once, in the section before the items.
 func TestB18FailCheckListedOnce(t *testing.T) {
 	out := renderHTML(t, sample(t), Options{})

@@ -69,19 +69,19 @@ func TestA15DecodeRefusesTrailingData(t *testing.T) {
 func TestA15RecheckRefusesContradictingVerdict(t *testing.T) {
 	r := sampleReceipt()
 	r.Verdict.Outcome = OutcomeAllAccountedFor
-	if _, err := Recheck(r); err == nil {
+	if _, _, err := Recheck(r); err == nil {
 		t.Fatal("Recheck accepted all_accounted_for over a lost row")
 	}
 	r = sampleReceipt()
 	r.Verdict.Outcome = "something_new"
-	if _, err := Recheck(r); err == nil {
+	if _, _, err := Recheck(r); err == nil {
 		t.Fatal("Recheck accepted an unknown outcome")
 	}
 	r = sampleReceipt()
 	r.Totals.ByStatus.Lost = 0
 	r.Totals.ByLevel.Exact = 99
 	r.Items[3].Status = StatusMatched // a row whose own status disagrees with its component
-	got, err := Recheck(r)
+	got, _, err := Recheck(r)
 	if err != nil {
 		t.Fatalf("Recheck refused a receipt whose verdict still holds: %v", err)
 	}
@@ -93,8 +93,52 @@ func TestA15RecheckRefusesContradictingVerdict(t *testing.T) {
 		t.Fatal("Recheck modified its input")
 	}
 	shared := Redact(sampleReceipt())
-	if _, err := Recheck(shared); err != nil {
+	if _, _, err := Recheck(shared); err != nil {
 		t.Fatalf("Recheck refused a valid shareable copy: %v", err)
+	}
+}
+
+// A-15 (advisor): a 1.0 receipt that was consistent under 1.0 rules is read, not refused, and
+// its verdict is worked out again under the current rules.
+func TestA15RecheckReadsOlderReceipt(t *testing.T) {
+	r := &Receipt{Format: Format, SchemaVersion: "1.0", Run: Run{Completed: true}}
+	derive(r, rules10)
+	if r.Verdict.Outcome != OutcomeAllAccountedFor {
+		t.Fatalf("1.0 rules gave %s for an empty export", r.Verdict.Outcome)
+	}
+	got, rederived, err := Recheck(r)
+	if err != nil {
+		t.Fatalf("Recheck refused a consistent 1.0 receipt: %v", err)
+	}
+	if !rederived || got.Verdict.Outcome != OutcomeItemsMissing || !hasCheck(got, CheckHasItems) {
+		t.Fatalf("1.0 empty export: rederived %t, verdict %s, checks %+v", rederived, got.Verdict.Outcome, got.Checks)
+	}
+	r.SchemaVersion = SchemaVersion
+	if _, _, err := Recheck(r); err == nil {
+		t.Fatal("Recheck accepted a 1.1 receipt whose verdict only 1.0 rules give")
+	}
+}
+
+// A-8 (advisor): an empty finished export gets a failing archive.has_items check; a stopped
+// run does not, and neither does an export with items.
+func TestA8EmptyExportHasFailingCheck(t *testing.T) {
+	r := &Receipt{Format: Format, SchemaVersion: SchemaVersion, Run: Run{Completed: true}}
+	Derive(r)
+	if !hasCheck(r, CheckHasItems) || r.Checks[len(r.Checks)-1].Status != CheckFail {
+		t.Fatalf("empty export checks %+v", r.Checks)
+	}
+	Derive(r)
+	if n := len(r.Checks); n != 1 {
+		t.Fatalf("Derive twice added the check %d times", n)
+	}
+	stopped := &Receipt{Format: Format, SchemaVersion: SchemaVersion}
+	Derive(stopped)
+	if hasCheck(stopped, CheckHasItems) {
+		t.Fatal("a stopped run got archive.has_items")
+	}
+	full := sampleReceipt()
+	if hasCheck(full, CheckHasItems) {
+		t.Fatal("an export with items got archive.has_items")
 	}
 }
 

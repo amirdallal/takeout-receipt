@@ -35,6 +35,7 @@ target converted (HEIC → JPEG), where name and size necessarily differ.
 | `archive.orphan_sidecars` | none | sidecars with no media | — | orphans / 0 |
 | `archive.sidecar_pairing` | every sidecar pairs with its file without doubt | items in a same-name group (`IMG.jpg`, `IMG(1).jpg`) whose sidecars differ, so which sidecar describes which file cannot be told (detail `same_name_sidecars_differ`; added in 1.0 by D-027) | — | items with uncertain metadata / 0 |
 | `archive.user_count` | item count equals the number entered | they differ (never `fail`) | — | items / number entered; `not_run` when none was entered |
+| `archive.has_items` | — (present only when it fails) | — | a finished run found no photo or video in the export (added in 1.1) | 0 |
 | `run.target_reachable` | the target listed its assets | — | it could not be listed | — |
 | `run.completed` | the run finished | — | cancelled or stopped | — |
 

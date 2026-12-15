@@ -96,8 +96,18 @@ func runRender(ctx context.Context, args []string, stdout, stderr io.Writer) int
 			dst = shareHTMLPath(*in)
 		}
 	}
-	if same, err := sameFile(dst, *in); err != nil || same {
-		fmt.Fprintf(stderr, "takeout-receipt render: --out must not be the receipt it reads (--in)\n\n")
+	same, err := sameFile(dst, *in)
+	msg := ""
+	switch {
+	case err != nil:
+		msg = fmt.Sprintf("cannot tell whether --out is the receipt it reads (--in): %v", err)
+	case same:
+		msg = "--out must not be the receipt it reads (--in)"
+	default:
+		msg = writable(dst)
+	}
+	if msg != "" {
+		fmt.Fprintf(stderr, "takeout-receipt render: %s\n\n", render.Visible(msg))
 		fs.Usage()
 		return exitUsage
 	}
@@ -108,14 +118,18 @@ func runRender(ctx context.Context, args []string, stdout, stderr io.Writer) int
 	}
 	r, err := receipt.Decode(f)
 	f.Close()
+	rederived := false
 	if err == nil {
 		// Counts and verdict are taken from the rows, never from what the file claims (review
 		// A, F-15): a receipt whose stored verdict disagrees with its rows is refused.
-		r, err = receipt.Recheck(r)
+		r, rederived, err = receipt.Recheck(r)
 	}
 	if err != nil {
 		fmt.Fprintf(stderr, "takeout-receipt render: %s is not a readable receipt: %s\n", render.Visible(*in), render.Visible(err.Error()))
 		return exitIncomplete
+	}
+	if rederived {
+		fmt.Fprintf(stderr, "takeout-receipt render: %s was written by an older version; its verdict was worked out again under the current rules\n", render.Visible(*in))
 	}
 	if *share {
 		r = receipt.Redact(r)

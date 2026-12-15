@@ -13,6 +13,11 @@ const (
 	checkOrphanSidecars = "archive.orphan_sidecars"
 	checkSidecarPairing = "archive.sidecar_pairing"
 	checkUserCount      = "archive.user_count"
+	checkOtherSeries    = "archive.other_series"
+	checkMetadata       = "archive.metadata_readable"
+	checkLivePairing    = "archive.live_pairing"
+	checkPhotosScope    = "archive.photos_scope"
+	checkHasItems       = "archive.has_items"
 	checkTargetReach    = "run.target_reachable"
 	checkRunCompleted   = "run.completed"
 )
@@ -125,15 +130,53 @@ func checkTextEN(c receipt.Check) string {
 		if pass {
 			return "Every metadata file was paired with its own photo or video."
 		}
+		if c.Detail == "sidecars_differ" {
+			return sprintf("%s: more than one metadata file could describe it and they differ, so which date and "+
+				"details belong to it cannot be told; the pictures themselves were still checked by their content.",
+				many(o, "item", "items"))
+		}
 		return sprintf("%s: shares a file name with another (like IMG.jpg and IMG(1).jpg) and their metadata "+
 			"files differ, so which date and details belong to which of them cannot be told; the pictures "+
 			"themselves were still checked by their content.", many(o, "item", "items"))
 	case checkUserCount:
-		if pass {
-			return sprintf("The export has %d items, the same as the number you entered.", o)
+		s := sprintf("The export has %d items, the same as the number you entered.", o)
+		if o != e {
+			s = sprintf("The export has %d items; the number you entered is %d. Google counts some things "+
+				"differently, so look into it, but this alone does not mean photos are missing.", o, e)
 		}
-		return sprintf("The export has %d items; the number you entered is %d. Google counts some things "+
-			"differently, so look into it, but this alone does not mean photos are missing.", o, e)
+		if c.Detail == "count_unreliable" {
+			s += " Some files or zip parts could not be read, so this count may be off."
+		}
+		return s
+	case checkOtherSeries:
+		if pass {
+			return "No zip parts of another export were found next to the part you gave."
+		}
+		return sprintf("%s of another export with the same name and date %s next to the part you gave and "+
+			"%s not read: check each export on its own.", many(o, "zip part", "zip parts"), wasWere(o), wasWere(o))
+	case checkMetadata:
+		if pass {
+			return "Every metadata file could be read."
+		}
+		return sprintf("%s could not be read or understood, so some dates and details may be missing.",
+			many(o, "metadata file", "metadata files"))
+	case checkLivePairing:
+		if pass {
+			return "Every Live Photo still was paired with its video where it had one."
+		}
+		return sprintf("%s more than one possible partner, so the still and the video were left as "+
+			"separate items: please check them.", many(o, "Live Photo had", "Live Photos had"))
+	case checkPhotosScope:
+		if pass {
+			return "The Google Photos folder was told apart from other Google products."
+		}
+		return "The export holds folders of several Google products and none is named like Google Photos, " +
+			"so all of them were read as photos: the item count may include files that are not photos."
+	case checkHasItems:
+		if pass {
+			return "The export holds photos or videos."
+		}
+		return "The export holds no photos or videos, so nothing could be checked."
 	case checkTargetReach:
 		if pass {
 			return "The folder could be read."

@@ -150,7 +150,21 @@ func checkText(c receipt.Check) string {
 	case engine.CheckSidecarPairing:
 		return fmt.Sprintf("%d item(s) share a name with another, and their metadata files differ: which metadata belongs to which cannot be told.", n(c.Observed))
 	case engine.CheckUserCount:
-		return fmt.Sprintf("The export has %d items; the number you entered is %d.", n(c.Observed), n(c.Expected))
+		s := fmt.Sprintf("The export has %d items; the number you entered is %d.", n(c.Observed), n(c.Expected))
+		if c.Detail == "count_unreliable" {
+			s += " Some files or zip parts could not be read, so this count may be off."
+		}
+		return s
+	case "archive.other_series":
+		return fmt.Sprintf("%d zip part(s) of another export with the same name and date were not read: check each export on its own.", n(c.Observed))
+	case "archive.metadata_readable":
+		return fmt.Sprintf("%d metadata file(s) could not be read or understood, so some dates may be missing.", n(c.Observed))
+	case "archive.live_pairing":
+		return fmt.Sprintf("%d Live Photo(s) had more than one possible partner and were left as separate items.", n(c.Observed))
+	case "archive.photos_scope":
+		return "Folders of several Google products and none named like Google Photos: all were read as photos."
+	case receipt.CheckHasItems:
+		return "The export holds no photos or videos."
 	case engine.CheckTargetReach:
 		return "The target folder could not be read."
 	case engine.CheckRunCompleted:
@@ -164,7 +178,9 @@ func checkText(c receipt.Check) string {
 // cannot add lines or send control sequences to the terminal (review A, F-20).
 func missing(w io.Writer, items []receipt.Item) {
 	const limit = 50
-	var lines []string
+	// Files not found, unread or skipped come first, so the cap never hides one behind the
+	// files that were only probably found.
+	var lines, probable []string
 	for _, it := range items {
 		for _, c := range it.Components {
 			p, why := render.Visible(c.Path), render.Visible(c.Match.Reason)
@@ -176,10 +192,11 @@ func missing(w io.Writer, items []receipt.Item) {
 			case c.Status == receipt.StatusSkipped:
 				lines = append(lines, "skipped:          "+p+" ("+why+")")
 			case c.Status == receipt.StatusMatched && c.Match.Level == receipt.LevelProbable:
-				lines = append(lines, "probably the same, please check: "+p)
+				probable = append(probable, "probably the same, please check: "+p)
 			}
 		}
 	}
+	lines = append(lines, probable...)
 	if len(lines) == 0 {
 		return
 	}

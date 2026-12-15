@@ -5,6 +5,7 @@ import (
 	"strings"
 	"time"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/amirdallal/takeout-receipt/internal/receipt"
 )
@@ -100,23 +101,31 @@ func Visible(s string) string { return visible(s) }
 // visible makes control characters and bidi controls readable instead of active, so a file name
 // cannot hide or reorder the text around it (ARCHITECTURE.md, Security). HTML escaping is left
 // to html/template.
+// A byte that is not valid UTF-8 is shown as [0xHH]: a lone 0x9B is a control sequence
+// introducer on some terminals.
 func visible(s string) string {
-	if strings.IndexFunc(s, hidden) < 0 {
+	if utf8.ValidString(s) && strings.IndexFunc(s, hidden) < 0 {
 		return s
 	}
 	var b strings.Builder
-	for _, r := range s {
-		if hidden(r) {
+	for i := 0; i < len(s); {
+		r, n := utf8.DecodeRuneInString(s[i:])
+		switch {
+		case r == utf8.RuneError && n == 1:
+			fmt.Fprintf(&b, "[0x%02X]", s[i])
+		case hidden(r):
 			fmt.Fprintf(&b, "[U+%04X]", r)
-		} else {
-			b.WriteRune(r)
+		default:
+			b.WriteString(s[i : i+n])
 		}
+		i += n
 	}
 	return b.String()
 }
 
 func hidden(r rune) bool {
-	return unicode.IsControl(r) || unicode.Is(unicode.Bidi_Control, r) || r == 0x200b || r == 0xfeff
+	return unicode.IsControl(r) || unicode.Is(unicode.Bidi_Control, r) ||
+		r == 0x200b || r == 0xfeff || r == 0x2028 || r == 0x2029
 }
 
 func deref(p *int64) int64 {
@@ -135,3 +144,10 @@ func many[N int | int64](n N, one, more string) string {
 }
 
 func sprintf(format string, a ...any) string { return fmt.Sprintf(format, a...) }
+
+func wasWere(n int64) string {
+	if n == 1 {
+		return "was"
+	}
+	return "were"
+}

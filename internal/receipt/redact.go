@@ -92,8 +92,10 @@ var (
 		"target_asset_already_claimed", "importer_unsupported_type", "importer_size_limit", "source_unreadable",
 		"source_corrupt", "target_lookup_failed", "run_incomplete", "level_not_available")
 	shareChecks = setOf("archive.parts_sequence", "archive.parts_readable", "archive.orphan_sidecars",
-		"archive.sidecar_pairing", "archive.user_count", "run.target_reachable", "run.completed")
-	shareDetails      = setOf("trailing_parts_undetectable", "same_name_sidecars_differ")
+		"archive.sidecar_pairing", "archive.user_count", "archive.other_series", "archive.metadata_readable",
+		"archive.live_pairing", "archive.photos_scope", CheckHasItems, "run.target_reachable", "run.completed")
+	shareDetails = setOf("trailing_parts_undetectable", "same_name_sidecars_differ", "sidecars_differ",
+		"count_unreliable", "other_series_not_read", "ambiguous_live_pairs", "products_not_told_apart")
 	shareCapabilities = setOf("digest:sha256", "digest:sha1", "bytes", "capture_time", "name", "state")
 	shareKinds        = setOf("photo", "video", "live_photo", otherLabel)
 	shareRoles        = setOf(RolePrimary, RoleMotion, RoleEdited)

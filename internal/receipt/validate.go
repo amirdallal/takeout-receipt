@@ -35,8 +35,11 @@ func Validate(r *Receipt) error {
 				p.addf("item %s component %d: partial is an item status only", it.ID, j)
 			}
 		}
-		s, l, rv := deriveItem(it)
-		if it.Status != s || it.Level != l || it.Review != rv {
+		s, l, rv := deriveItem(it, rulesCurrent)
+		// A shareable copy no longer carries the target state that can ask for review, so it
+		// keeps the full receipt's flag: review may be set where its rows alone would not set it.
+		reviewOK := it.Review == rv || (r.Run.Redaction == RedactionShare && it.Review)
+		if it.Status != s || it.Level != l || !reviewOK {
 			p.addf("item %s: status/level/review %s/%s/%t, derived %s/%s/%t",
 				it.ID, it.Status, it.Level, it.Review, s, l, rv)
 		}
@@ -50,7 +53,7 @@ func Validate(r *Receipt) error {
 	if got != want {
 		p.addf("totals %+v, derived %+v", got, want)
 	}
-	if o := deriveOutcome(r); r.Verdict.Outcome != o {
+	if o := deriveOutcome(r, rulesCurrent); r.Verdict.Outcome != o {
 		p.addf("verdict %s, derived %s", r.Verdict.Outcome, o)
 	}
 	return p.err()
