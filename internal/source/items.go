@@ -81,7 +81,8 @@ func countCopies(c *Counts, g []*loc) {
 }
 
 // buildItems turns byte groups into items. An edited group whose original is found becomes an
-// "edited" component of the original's item; one without an original is an item of its own.
+// "edited" component of the original's item; one without an original is an item of its own. A
+// still paired with its video (pairLive) is one "live_photo" item with a "motion" component.
 func buildItems(inv *Inventory, groups [][]*loc, byDir map[string]map[string]*loc, albumTitle map[string]string) {
 	editedOf := map[int][]int{} // original group -> edited groups
 	attached := map[int]bool{}
@@ -99,9 +100,19 @@ func buildItems(inv *Inventory, groups [][]*loc, byDir map[string]map[string]*lo
 			break
 		}
 	}
+	live := pairLive(groups, byDir, &inv.Counts)
+	motionOf := map[int]bool{}
+	for _, gm := range live {
+		motionOf[gm] = true
+	}
 	for gi, g := range groups {
 		if attached[gi] {
 			inv.Counts.EditedCopies++
+			countCopies(&inv.Counts, g)
+			continue
+		}
+		if motionOf[gi] {
+			inv.Counts.MotionFiles++
 			countCopies(&inv.Counts, g)
 			continue
 		}
@@ -117,11 +128,18 @@ func buildItems(inv *Inventory, groups [][]*loc, byDir map[string]map[string]*lo
 				all = append(all, l)
 			}
 		}
-		for _, ei := range editedOf[gi] {
+		edits := editedOf[gi]
+		if gm, ok := live[gi]; ok {
+			it.Kind = "live_photo"
+			it.Components = append(it.Components, component(RoleMotion, groups[gm]))
+			all = append(all, groups[gm]...)
+			edits = append(edits, editedOf[gm]...)
+		}
+		for _, ei := range edits {
 			it.Components = append(it.Components, component(RoleEdited, groups[ei]))
 			all = append(all, groups[ei]...)
 		}
-		describe(&it, all, albumTitle)
+		conflict := describe(&it, all, albumTitle)
 		countCopies(&inv.Counts, g)
 		inv.Counts.Items++
 		if it.Archived {
@@ -129,14 +147,18 @@ func buildItems(inv *Inventory, groups [][]*loc, byDir map[string]map[string]*lo
 		}
 		if it.MetadataUncertain {
 			inv.Counts.MetadataUncertain++
+			if conflict {
+				inv.Counts.SidecarConflicts++
+			}
 		}
 		inv.Items = append(inv.Items, it)
 	}
 }
 
 // describe fills an item's albums, sidecar, capture time and archived flag from all its
-// locations. A sidecar paired without doubt is preferred over one from a same-name group.
-func describe(it *Item, all []*loc, albumTitle map[string]string) {
+// locations. A sidecar paired without doubt is preferred over an uncertain one. It reports
+// whether the sidecar chosen is uncertain because two sidecars name the same file (A-22).
+func describe(it *Item, all []*loc, albumTitle map[string]string) (conflict bool) {
 	seen := map[string]bool{}
 	var chosen *loc
 	for _, l := range all {
@@ -158,14 +180,15 @@ func describe(it *Item, all []*loc, albumTitle map[string]string) {
 		}
 	}
 	if chosen == nil {
-		return
+		return false
 	}
 	it.Sidecar = chosen.sidecar
 	if chosen.uncertain {
 		it.MetadataUncertain = true
 		it.TakenAt = chosen.groupTime
-		return
+		return chosen.conflict
 	}
 	it.TakenAt = chosen.sidecar.PhotoTakenTime
 	it.Archived = it.Archived || chosen.sidecar.Archived
+	return false
 }

@@ -38,8 +38,9 @@ const (
 
 // Fingerprint is what the engine computed from a target asset's bytes.
 type Fingerprint struct {
-	SHA256  string
+	SHA256  string             // empty when only the start of the file was read (Input.Scan)
 	Content *source.ContentSum // nil when the format is not supported
+	Still   string             // a Motion Photo's still-picture sum (fingerprint.Result.Still)
 }
 
 // Input is everything a Matcher needs. Source components carry their fingerprints already.
@@ -53,10 +54,16 @@ type Input struct {
 	// Fingerprint reads a target asset's bytes once and returns its SHA-256 and content hash,
 	// memoised. Nil when the target cannot stream bytes. A Matcher calls it only for candidates.
 	Fingerprint func(ctx context.Context, a target.Asset) (Fingerprint, error)
-	// ContentScan, when set, widens the content level's candidates: every asset still unmatched
-	// after the exact level for which it returns true is read, whatever its name. Nil keeps the
-	// name-stem candidates only (a remote target must not be downloaded whole).
-	ContentScan func(a target.Asset) bool
+	// Scan, when set, widens the content level's candidates to every asset still unmatched after
+	// the exact level, whatever its name or extension: each one not read yet is passed to Scan,
+	// which may stop after the first bytes of a file that is not in a format the content hash
+	// reads (Fingerprint.SHA256 is empty then). If any of them cannot be read, every component
+	// still unmatched after the content level is a failed lookup (docs/DECISIONS.md D-030). Nil
+	// keeps the name-stem candidates only (a remote target must not be downloaded whole).
+	Scan func(ctx context.Context, a target.Asset) (Fingerprint, error)
+	// StillSum returns a component's still-picture sum when it is a Motion Photo JPEG
+	// (fingerprint.Result.Still), else "". Nil when not known.
+	StillSum func(c *source.Component) string
 	// CaptureTimes returns the two capture times Probable compares, read the same way on both
 	// sides; ok is false when either is unknown. Nil when capture times cannot be had.
 	CaptureTimes func(ctx context.Context, it *source.Item, c *source.Component, a target.Asset) (src, dst time.Time, ok bool)
@@ -64,7 +71,7 @@ type Input struct {
 
 // Evidence says which digest proved a match and whether the target reported it.
 type Evidence struct {
-	Algo     string // "sha256", "content/sha256/v1"
+	Algo     string // "sha256", "content/sha256/v2"
 	Reported bool   // true when the target reported the digest, false when we computed it
 }
 
@@ -74,7 +81,12 @@ type Result struct {
 	Level    Level
 	Reason   string    // a code from docs/RECEIPT-CODES.md §1
 	Evidence *Evidence // nil for Probable and None
-	Asset    *target.Asset
+	// Asset is the matched asset; for a failed lookup (ReasonLookupFailed), the first asset that
+	// could not be read.
+	Asset *target.Asset
+	// MotionMissing is set on a content match of a Motion Photo's still picture only: the asset
+	// holds the picture but not the same embedded video (it was stripped or changed).
+	MotionMissing bool
 }
 
 // Matcher matches every component. Results[i][j] belongs to Items[i].Components[j].

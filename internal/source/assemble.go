@@ -17,13 +17,18 @@ import (
 // Two identities always hold:
 //
 //	Entries    = MediaFiles + Sidecars + AlbumMetadata + OtherFiles + Unreadable
-//	MediaFiles = Items + AlbumCopies + OtherCopies + EditedCopies
+//	MediaFiles = Items + AlbumCopies + OtherCopies + EditedCopies + MotionFiles
 type Counts struct {
-	Entries       int // every entry assembled
-	MediaFiles    int // entries that are not JSON, HTML or outside Google Photos
-	AlbumCopies   int // extra byte-identical copies inside album folders
-	OtherCopies   int // extra byte-identical copies outside album folders
-	EditedCopies  int // edited copies attached to their original
+	Entries      int // every entry assembled
+	MediaFiles   int // entries that are not JSON, HTML or outside Google Photos
+	AlbumCopies  int // extra byte-identical copies inside album folders
+	OtherCopies  int // extra byte-identical copies outside album folders
+	EditedCopies int // edited copies attached to their original
+	MotionFiles  int // Live Photo videos attached to their still (one per live_photo item)
+	// AmbiguousLive counts stills and videos left unpaired because a stem had more than one
+	// possible partner ("IMG_1.HEIC" with both "IMG_1.MOV" and "IMG_1.MP4"): one per distinct
+	// set of files left unpaired.
+	AmbiguousLive int
 	Items         int // the counting unit
 	Archived      int // items that are archived (counted within Items)
 	Sidecars      int // JSON sidecars, paired or not
@@ -33,6 +38,13 @@ type Counts struct {
 	Unreadable    int // JSON entries that could not be read
 	// MetadataUncertain counts items whose sidecar cannot be trusted (D-027), within Items.
 	MetadataUncertain int
+	// SidecarConflicts counts the items, within MetadataUncertain, made uncertain because two
+	// different sidecars name the same file (A-22) rather than by a same-name group.
+	SidecarConflicts int
+	// BadMetadata counts JSON entries that could not be read, sidecar-shaped JSON that does not
+	// parse, and sidecars holding a date the receipt cannot write (A-14, A-27). It overlaps
+	// Unreadable and the other buckets: it is a warning count, not a bucket.
+	BadMetadata int
 }
 
 // Unexplained is the number the user typed minus the items found: 0 when the export accounts
@@ -48,6 +60,9 @@ type Inventory struct {
 	// be read is still an item of its own (never merged with another), so it is reported, not lost.
 	Errors []*EntryError
 	Counts Counts
+	// ScopeUnsure is true when the export holds several product folders and none has a known
+	// Google Photos name, so every one of them was read as photos (A-26).
+	ScopeUnsure bool
 }
 
 // Options tunes Assemble.
@@ -57,10 +72,6 @@ type Options struct {
 	// engine passes its cached hasher; nil reads and hashes the entry.
 	Digest func(ctx context.Context, e Entry) (string, error)
 }
-
-// photosFolders are the names of the Google Photos folder inside "Takeout/". Only the English
-// name is confirmed; when none of these is present, every product folder is read as photos.
-var photosFolders = map[string]bool{"Google Photos": true, "Google Fotos": true, "Google Foto": true}
 
 // Assemble groups the entries of an export into items (docs/RECEIPT-SPEC.md §4): byte-identical
 // copies (album copies) collapse into one item, an edited copy becomes a component of its
@@ -79,7 +90,8 @@ func Assemble(ctx context.Context, entries []Entry, opt Options) (*Inventory, er
 	})
 	inv := &Inventory{}
 	inv.Counts.Entries = len(es)
-	scope := photosScope(es)
+	scope, unsure := photosScope(es)
+	inv.ScopeUnsure = unsure
 
 	var media []*loc
 	var sidecars []*sidecarFile
@@ -96,7 +108,9 @@ func Assemble(ctx context.Context, entries []Entry, opt Options) (*Inventory, er
 		case strings.HasSuffix(lower, ".json"):
 			b, err := readJSON(e)
 			if err != nil {
+				// Unreadable or too large: whatever it described is unknown (A-14).
 				inv.Counts.Unreadable++
+				inv.Counts.BadMetadata++
 				inv.Errors = append(inv.Errors, asEntryError(e, err))
 				continue
 			}
@@ -105,7 +119,14 @@ func Assemble(ctx context.Context, entries []Entry, opt Options) (*Inventory, er
 			switch {
 			case kind == jsonSidecar && named:
 				inv.Counts.Sidecars++
+				if sc.BadDate {
+					inv.Counts.BadMetadata++
+				}
 				sidecars = append(sidecars, &sidecarFile{e: e, dir: dir, name: sn, sc: sc})
+			case kind == jsonBroken && named && sidecarShaped(sn):
+				// Named like a sidecar but does not parse: counted, never dropped silently (A-14).
+				inv.Counts.OtherFiles++
+				inv.Counts.BadMetadata++
 			case kind == jsonAlbum:
 				inv.Counts.AlbumMetadata++
 				inv.Albums = append(inv.Albums, Album{Entry: e, Dir: dir, Title: title})
@@ -199,46 +220,29 @@ func asEntryError(e Entry, err error) *EntryError {
 	return &EntryError{Path: e.Path, Reason: ReasonUnreadable, Err: err}
 }
 
-func digestEntry(_ context.Context, e Entry) (string, error) {
+func digestEntry(ctx context.Context, e Entry) (string, error) {
 	rc, err := e.Open()
 	if err != nil {
 		return "", err
 	}
 	defer rc.Close()
 	h := sha256.New()
-	if _, err := io.Copy(h, rc); err != nil {
+	if _, err := io.Copy(h, ctxReader{ctx, rc}); err != nil {
 		return "", err
 	}
 	return hex.EncodeToString(h.Sum(nil)), nil
 }
 
-// photosScope reports which paths belong to Google Photos: under "Takeout/<photos folder>/" when
-// such a folder exists, else anything below "Takeout/<product>/" or outside a "Takeout/" root
-// (a folder source opened inside the export). Files directly in "Takeout/" are never photos.
-func photosScope(es []Entry) func(string) bool {
-	known := false
-	for _, e := range es {
-		if p, ok := product(e.Path); ok && photosFolders[p] {
-			known = true
-			break
-		}
-	}
-	return func(p string) bool {
-		segs := strings.Split(p, "/")
-		if segs[0] != "Takeout" {
-			return true
-		}
-		if len(segs) < 3 {
-			return false
-		}
-		return !known || photosFolders[segs[1]]
-	}
+// ctxReader stops a copy at the next read once ctx is done, so a long entry does not hold a
+// cancelled run (A-19).
+type ctxReader struct {
+	ctx context.Context
+	r   io.Reader
 }
 
-func product(p string) (string, bool) {
-	segs := strings.Split(p, "/")
-	if len(segs) < 3 || segs[0] != "Takeout" {
-		return "", false
+func (c ctxReader) Read(p []byte) (int, error) {
+	if err := c.ctx.Err(); err != nil {
+		return 0, err
 	}
-	return segs[1], true
+	return c.r.Read(p)
 }

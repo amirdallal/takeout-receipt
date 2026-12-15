@@ -18,9 +18,12 @@
 //
 // # Common rules
 //
-// The hash starts with "takeout-receipt/content/v1/<kind>" and a NUL, so
-// sums of different formats never collide and a future rule change can bump
-// the version. Every hashed element (segment, chunk, box, item, trailer) is
+// The hash starts with "takeout-receipt/content/v2/<kind>" and a NUL, so
+// sums of different formats never collide and a rule change bumps the
+// version (Version). v2 changed: a square-pixel PNG pHYs is metadata; a still WebP hashes its
+// canvas size; every HEIF image item must have data, extents are capped and
+// idat bytes cannot be reused; MP4 track boxes must nest legally and a movie
+// needs some sample data; and a Motion Photo JPEG also reports a still sum. Every hashed element (segment, chunk, box, item, trailer) is
 // framed with its label and length, so bytes cannot slide from one field to
 // the next. Input is streamed: memory does not grow with the size of the
 // image or video data. Tables that grow with the number of video samples, the
@@ -42,6 +45,12 @@
 // trailer, so a metadata rewrite of the photo still matches, while a copy
 // whose embedded video was stripped or cut short does not match at level 2.
 // The trailer is not parsed: metadata inside the embedded video is hashed.
+//
+// Sums also returns a still sum for a JPEG whose trailer holds a video (an
+// "ftyp" box anywhere in it): the sum the same file would have with no
+// trailer. It lets the matcher find a Motion Photo whose video a tool
+// stripped, and report that video as missing, rather than match it fully.
+// Content itself never uses the still sum.
 //
 // # JPEG ("jpeg")
 //
@@ -65,8 +74,10 @@
 //
 // # PNG ("png")
 //
-// Hashed: every chunk (type, length, data) except tEXt, iTXt, zTXt, eXIf and
-// tIME, so IHDR, PLTE, tRNS, gAMA, cHRM, sRGB, iCCP, sBIT, pHYs, the APNG
+// Hashed: every chunk (type, length, data) except tEXt, iTXt, zTXt, eXIf,
+// tIME and a pHYs with square pixels (equal X and Y density: export tools
+// rewrite it and it changes no pixel; unequal densities set the pixel aspect
+// ratio and are hashed), so IHDR, PLTE, tRNS, gAMA, cHRM, sRGB, iCCP, sBIT, the APNG
 // chunks acTL, fcTL and fdAT, and any unknown chunk are payload. The data of
 // the IDAT chunks is hashed as one stream into its own hash, whose digest is
 // written framed, so splitting it into IDAT chunks differently does not
@@ -93,8 +104,10 @@
 // repeated by the bitstream and the ALPH/ICCP chunks or announce metadata.
 // The RIFF size field and pad bytes are not hashed. An ICCP or ALPH chunk
 // whose VP8X flag is clear (or with no VP8X) gives ok=false, since viewers
-// ignore it. The bitstream is not decoded, so a VP8X canvas size that
-// disagrees with a still picture's bitstream is not detected.
+// ignore it. A still picture also hashes its canvas size: the VP8X canvas
+// when there is one, else the size in the VP8 or VP8L bitstream header, so
+// two files whose bitstreams agree but whose canvas differs do not match
+// (ok=false when neither size can be read). The bitstream is not decoded.
 //
 // # MP4 and QuickTime ("mp4", "mov")
 //
@@ -121,7 +134,9 @@
 // mvex), compressed movies (cmov), data references to other files, stz2,
 // a second moov, duplicated sample tables, an stsc whose first-chunk numbers
 // do not strictly ascend or with an empty run, header versions above 1, a
-// track box outside its parent, or more than 4096 tracks or mdat boxes. Top-level boxes other than
+// track box outside its parent (mdia and edts in trak, minf in mdia, stbl and
+// dinf in minf, which also bounds nesting), a movie whose tables locate no
+// sample data at all, or more than 4096 tracks or mdat boxes. Top-level boxes other than
 // ftyp, moov, mdat, free, skip, wide, udta, meta, pnot and XMP uuid are
 // hashed with the moov description.
 //
@@ -149,8 +164,10 @@
 //
 // ok=false for image sequences (msf1, hevc, avis brands), a moov box, iloc
 // construction method 2, data references, "to end of file" extents,
-// overlapping extents, extents outside an mdat body, duplicated meta
-// structures or a primary item that is not an image item.
+// overlapping extents, extents outside an mdat body, idat bytes referenced
+// more often than idat holds them, more than 16384 extents, an image item
+// with no iloc entry or no data, duplicated meta structures or a primary item
+// that is not an image item.
 //
 // # Dependencies
 //
