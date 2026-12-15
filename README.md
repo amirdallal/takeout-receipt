@@ -11,7 +11,7 @@
   </picture>
 </p>
 
-You moved your photos out of Google Photos with Google Takeout. This checks, on your own computer, that every photo and video in the export reached your new folder.
+You moved your photos out of Google Photos with Google Takeout. This tells you whether every photo and video made it into your new folder. It runs on your own computer.
 
 [![CI](https://github.com/amirdallal/takeout-receipt/actions/workflows/ci.yml/badge.svg)](https://github.com/amirdallal/takeout-receipt/actions/workflows/ci.yml) [![Licence: MIT](https://img.shields.io/badge/licence-MIT-blue.svg)](LICENSE)
 
@@ -19,62 +19,64 @@ You moved your photos out of Google Photos with Google Takeout. This checks, on 
 
 ![The HTML report takeout-receipt wrote for a test export: a red box says some items were not found, a table counts 31 found and 1 not found, and the missing photo img_006.jpg is listed with its place in the export](docs/report-example.png)
 
-The report it writes after a check, opened in a browser. It was made from a synthetic test
-export of 32 items, with one photo left out of the target folder on purpose. The verdict comes
-first, then the counts, then every item to look at, by name and place in the export.
+This is the report for a test export of 32 items, with one photo left out on purpose. The
+answer comes first, then the counts, then every item you need to look at.
 
 ## Quick start
 
-Install it, with Go 1.27 or later:
+Install it with Go 1.27 or later:
 
 ```sh
 go install github.com/amirdallal/takeout-receipt/cmd/takeout-receipt@latest
 ```
 
-Or download the program for your system from the
-[Releases page](https://github.com/amirdallal/takeout-receipt/releases) and check it against
-`checksums.txt` there.
+Or download it from the [Releases page](https://github.com/amirdallal/takeout-receipt/releases)
+and check it against `checksums.txt` there.
 
-Then, in three steps:
+Then:
 
-1. **Export from Google Takeout.** At [takeout.google.com](https://takeout.google.com), choose
-   Google Photos and the `.zip` format. Note how many items Google Photos shows you, if it does.
-2. **Download every part.** Google splits a large export into numbered zip files
-   (`takeout-…-001.zip`, `-002.zip`, …). Put all of them in one folder and do not unpack them.
-3. **Run the check** against the folder your photos went to:
+1. Export your photos at [takeout.google.com](https://takeout.google.com): pick Google Photos and
+   the `.zip` format. Write down how many items Google Photos shows you, if it does.
+2. Download every zip part (`takeout-…-001.zip`, `-002.zip`, …) into one folder. Don't unpack them.
+3. Run the check against the folder your photos went to:
 
    ```sh
    takeout-receipt check --takeout takeout-20261214T190939Z-1-001.zip --target "My Photos" --expect 32
    ```
 
-   Give any one part; the others are found next to it. You can also give the folder you unpacked
-   the export into. `--expect` is the number from step 1, and it is optional.
+   Point it at any one part - it finds the others. An unpacked export folder works too.
+   `--expect` is the number from step 1, and it is optional.
 
-You see a summary in the terminal, and two files appear in the folder you ran it from:
-`takeout-receipt.html`, the report to open in a browser, and `takeout-receipt.json`, the receipt
-it was made from (`--out` and `--html` choose other names). The exit code is 0 only when every
-item was found, no item needs a look and no check on the export raised a warning; 1 when
-nothing is missing but something needs a look (an item only probably found, or a warning such
-as your typed count differing); 2 when items are missing, the export itself is incomplete, or it
-holds no items at all; 3 when the check did not finish; and 64 when the command line was wrong,
-for example an output file inside the export or the target folder. It refuses to run when the
-unpacked export and the target are the same folder or one is inside the other.
+You get a summary in the terminal and two files in the folder you ran it from:
+`takeout-receipt.html`, the report, and `takeout-receipt.json`, the receipt behind it. `--out`
+and `--html` pick other names.
+
+The exit code, for scripts:
+
+| Code | Means |
+|---|---|
+| 0 | every item was found, nothing needs a look, and no check on the export raised a warning |
+| 1 | nothing is missing, but something needs a look (a probable match, or a warning such as your count not matching) |
+| 2 | items are missing, the export is incomplete, or it holds no items at all |
+| 3 | the check did not finish |
+| 64 | the command was wrong, for example an output file inside the export or your photo folder |
+
+It won't run if the unpacked export and your photo folder are the same folder, or one is inside the other.
 
 ## Who it is for, and who it is not for
 
-**For:**
+For:
 
-- Anyone who left Google Photos through Takeout and copied the photos into a plain folder: a
-  disk, a NAS share, a synced folder.
-- Whoever helps them: the report is written so a family member can read it.
-- People whose tools renamed files or rewrote dates on the way, so a name-by-name compare no
-  longer works.
+- Anyone who left Google Photos through Takeout and copied the photos to a plain folder: a disk,
+  a NAS share, a synced folder.
+- The person helping them. A family member can read the report.
+- Anyone whose tools renamed files or rewrote dates along the way, so comparing names no longer works.
 
-**Not for:**
+Not for:
 
-- Checking an Immich, Ente or other photo server directly. It compares with a folder only.
-- Telling you what Google left out of the export. It sees the export, not your Google account.
-- Deciding what to delete. It reports what it found and how sure it is, nothing more.
+- Checking an Immich, Ente or other photo server. It compares with a folder only.
+- Finding what Google left out of the export. It sees the export, not your Google account.
+- Deciding what to delete. It tells you what it found and how sure it is.
 
 ## How it works
 
@@ -87,14 +89,14 @@ flowchart LR
   R --> H["Report (HTML)"]
 ```
 
-It reads the export without unpacking it, groups files into the items you would call one photo,
-looks for each in your folder by its content (the same file, then the same picture with changed
-details, then the same name, size and time taken), and writes what it found to a receipt and a
-report.
+It reads the export without unpacking it and groups the files into items - one item for each
+photo you'd count. Then it looks for each item in your folder: first the same file, then the
+same picture with changed details, then the same name, size and time taken. It writes what it
+found to a receipt and a report.
 
 ## Use it
 
-### Check an export and compare with the number Google showed
+### Check an export against the number Google showed
 
 ```sh
 takeout-receipt check --takeout export/takeout-20261214T190939Z-1-001.zip --target "My Photos" --expect 32
@@ -125,11 +127,9 @@ Receipt (JSON): takeout-receipt.json
 takeout-receipt check --takeout takeout-20261214T190939Z-1-001.zip --target "My Photos" --share
 ```
 
-Besides the full report, it writes `takeout-receipt.share.html` and `takeout-receipt.share.json`:
-the same counts, checks and results, with every file name, folder, album, date and size
-removed, so you can post them when you ask for help. The run's times, its receipt number, the
-tool's commit and your computer's system are left out too; the shareable copy gets a new
-receipt number of its own, and any value this version does not know is shown as "other".
+This also writes `takeout-receipt.share.html` and `takeout-receipt.share.json`. They have the
+same counts and results, without file names, folders, albums, dates, sizes, run times or
+details about your computer. Post them when you ask for help.
 
 ### Rebuild the report from a receipt
 
@@ -141,11 +141,10 @@ takeout-receipt render --in takeout-receipt.json --share
 Report: takeout-receipt.share.html
 ```
 
-`render` reads a receipt written earlier, by this or an older version, and writes its report.
-`--out` names the file; without `--share` it writes the full report. It works the counts and
-the verdict out again from the receipt's rows, and refuses a receipt whose verdict disagrees with
-them. It reads the whole receipt into memory: allow about five times the receipt file's size (a
-receipt of 200,000 items, about 190 MB, took about 1 GB in a test).
+`render` turns a saved receipt, from this or an older version, back into a report. `--out` names
+the file; leave out `--share` for the full report. It recounts everything from the receipt and
+refuses one whose answer doesn't match its own rows. It needs about five times the receipt's size
+in memory: a 200,000-item receipt (about 190 MB) took about 1 GB.
 
 ## What the receipt means
 
@@ -154,68 +153,59 @@ Each item gets one result:
 | Result | Means |
 |---|---|
 | Found: the same file | a file in your folder has exactly the same bytes |
-| Found: the same picture, its details changed | the image or video data is the same, but its metadata (such as the date) was rewritten |
-| Probably the same: please check | same name, size and time taken (the same kind of camera time on both sides, and the same moment when both record a time zone), but not the same content: look at it yourself |
-| Partly found | the photo is there, but its motion video or edited copy is not, or could not be read, including a motion photo whose video your folder's copy no longer holds |
+| Found: the same picture, its details changed | same image or video, but its metadata (such as the date) was rewritten |
+| Probably the same: please check | same name, size and time taken, but different content - look at it yourself |
+| Partly found | the photo is there, but its motion video or edited copy is missing or unreadable |
 | Not found | nothing in your folder matches it |
-| Skipped | the importer you used would not take this kind of file; v0.1 ships no importer profile, so nothing is skipped yet |
-| Could not be read | a file in the export, or a file in your folder (the receipt names it), could not be read, or your folder holds a link that is not followed |
+| Skipped | your importer doesn't take this kind of file (v0.1 has no importer profiles, so nothing is skipped yet) |
+| Could not be read | a file in the export or in your folder (the receipt names it) couldn't be read, or your folder has a link it doesn't follow |
 
-An item counts once, in one row. When its original was found but its edited copy was only
-probably found, it is counted as found and still listed among the items to look at, with the
-edited copy named.
+Each item is counted once. If a photo was found but its edited copy was only probably found, it
+counts as found and is still listed for you to look at.
 
-The report also checks the export itself: gaps in the zip part numbers, parts that do not open,
-metadata files with no photo, photos sharing a name whose metadata cannot be told apart, and your
-typed count against the number of items in the export. An album copy of a photo counts once, and
-an edited copy counts with its original. The full format is in
-[`docs/RECEIPT-SPEC.md`](docs/RECEIPT-SPEC.md).
+The report also checks the export itself: gaps in the zip part numbers, parts that don't open,
+metadata files with no photo, same-name photos whose metadata can't be told apart, and your count
+against the export. An album copy counts once, and an edited copy counts with its original. The
+full format is in [`docs/RECEIPT-SPEC.md`](docs/RECEIPT-SPEC.md).
 
 ## What it does not do
 
-- **It sees one export.** Anything Google did not put in the export (shared albums, partner
-  sharing, the trash, items Google failed to package) is invisible to it, and so is a second
-  export you did not give it.
-- **It cannot detect a missing last zip part.** Part names do not say how many parts there are,
-  so a gap is found but a missing final part is not. Download every part Google offers.
-- **Some cases are untested on real exports.** Items in the trash, Live and Motion photos, and
-  exports split over several zip parts have only been tested on synthetic data. One real export
-  of 32 items was checked during development; that export and its notes are private and not
-  part of this repository. Live Photos are paired with their video by file name in one folder; a
-  name with two possible partners is left as two items and flagged.
-- **It compares with a plain folder only.** For an Immich server,
-  [immich-audit](https://github.com/sethboyd09/immich-audit) compares a Takeout with Immich.
-- **If your copy is untouched, you may not need it.** When the files kept Google's folder layout
-  and nothing rewrote them, [`rclone check`](https://rclone.org/commands/rclone_check/) or
-  [hashdeep](https://github.com/jessek/hashdeep) already compare two trees byte for byte. This
-  tool is for the other case: names changed, dates rewritten, albums flattened, metadata in JSON
-  sidecars, and a number to reconcile. It matches by the picture itself, pairs each sidecar with
-  its photo, and says so when it cannot tell which photo a sidecar belongs to, and counts the way Google Photos counts.
+- **It sees one export.** Anything Google didn't put in it (shared albums, partner sharing, the
+  trash, items Google failed to package) is invisible to it, and so is a second export you didn't give it.
+- **It can't tell if the last zip part is missing.** Part names don't say how many parts there
+  are. It finds gaps, but not a missing final part. Download every part Google offers.
+- **Some cases are only tested on synthetic data:** the trash, Live and Motion Photos, and exports
+  split over several zip parts. One real export of 32 items was checked during development; it
+  is private. Live Photos are paired with their video by file name in the same folder; if there
+  are two possible matches, it leaves them as two items and flags them.
+- **It compares with a plain folder only.** For Immich, use
+  [immich-audit](https://github.com/sethboyd09/immich-audit).
+- **If your copy is untouched, you may not need it.** If nothing renamed or rewrote your files,
+  [`rclone check`](https://rclone.org/commands/rclone_check/) or
+  [hashdeep](https://github.com/jessek/hashdeep) compare two folders byte for byte. This tool is
+  for the messy case: renamed files, rewritten dates, flattened albums, metadata in JSON files,
+  and a count to match.
 
 ## Privacy
 
-- **Offline.** It makes no network connection at all: no telemetry, no update check.
-- **Read-only.** It never changes, moves or deletes a file, and it refuses to write its receipt
-  or report inside your photo folder or the export, or over a zip part, even through a link or
-  a different spelling of the folder name.
-- **Your disk layout stays with you.** The receipt holds paths inside the export, never a full
-  path on your disk. `--share` also removes names, folders, albums, dates, sizes, the run's
-  times and your computer's system.
-- **The report is one plain file.** No scripts, no images, nothing loaded from the internet.
+- **Offline.** No network connection at all: no telemetry, no update check.
+- **Read-only.** It never changes, moves or deletes a file. It won't write its receipt or report
+  into your photo folder or the export, or over a zip part, even through a link or a different
+  spelling of the folder name.
+- **No full paths.** The receipt keeps paths inside the export, never a full path on your disk.
+- **One plain file.** The report has no scripts and loads nothing from the internet.
 
 ## How AI was used
 
-The code, tests and documents were generated by Claude (Anthropic) in coding sessions directed
-by the maintainer. The maintainer decided the scope, the public promise and the design decisions
-recorded in [`docs/DECISIONS.md`](docs/DECISIONS.md). Development happened in a private
-repository; this repository's history starts from one commit holding the result, and later
-changes land as pull requests that must pass every check below. Two outside reviews of that
-first commit found problems that were then fixed, each with a test named after the finding. Not
-every line was reviewed by hand, so the claims rest on tests that run on every change on Linux,
-macOS and Windows: the matcher, the counting rules and the receipt schema each have their own
-tests, an end-to-end test runs the built program on a synthetic export, and the report is
-checked against golden files and with hostile file names. During development the payload hash
-was compared with ExifTool on a real export; those notes are private.
+Claude (Anthropic) wrote the code, tests and docs, in sessions I directed. I set the scope, the
+promise and the design decisions in [`docs/DECISIONS.md`](docs/DECISIONS.md). It was built in a
+private repository; this one starts from a single commit of the result. Two outside AI reviews of
+that commit found problems, and each fix has a test named after the finding.
+
+I didn't review every line by hand, so the claims here rest on tests that run on Linux, macOS and
+Windows for every change: the matcher, the counting rules and the receipt format each have
+their own tests, an end-to-end test runs the built program on a test export, and the report is
+checked against saved copies and with hostile file names.
 
 ## Contributing, security, licence, citation
 
