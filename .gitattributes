@@ -1,0 +1,4 @@
+# The HTML template is embedded in the binary and compared byte for byte with golden files:
+# keep both LF on every checkout, Windows included.
+internal/render/html.tmpl text eol=lf
+internal/render/testdata/*.html text eol=lf

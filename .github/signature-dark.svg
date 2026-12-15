@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="424" viewBox="0 0 1200 424" role="img" aria-labelledby="sig-takeoutreceipt-dw-t sig-takeoutreceipt-dw-d">
+<title id="sig-takeoutreceipt-dw-t">takeout-receipt: Did every Google Photos picture make it?</title>
+<desc id="sig-takeoutreceipt-dw-d">takeout-receipt: Did every Google Photos picture make it? Without it: Metadata split into JSON files; Dates and names rewritten; No list of what arrived. What it does: Matches by image, not name; Pairs each sidecar correctly; Reconciles your typed count. With it: Found, lost or skipped; Every missing photo, by name; Edits and duplicates flagged.</desc>
+<defs><pattern id="sig-takeoutreceipt-dw-g" width="24" height="24" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r="1.1" fill="#1b2725"/></pattern></defs>
+<rect x="1" y="1" width="1198" height="422" rx="22" fill="#111a18" stroke="#2a3a35" stroke-width="1.5"/>
+<rect x="1" y="1" width="1198" height="422" rx="22" fill="url(#sig-takeoutreceipt-dw-g)"/>
+<rect x="36" y="28" width="34" height="34" rx="9" fill="#1f8f78"/>
+<text x="53" y="51" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, 'Helvetica Neue', Arial, sans-serif" font-size="16" font-weight="800" fill="#ffffff" text-anchor="middle">ad</text>
+<text x="84" y="50" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'DejaVu Sans Mono', monospace" font-size="12" font-weight="600" fill="#9db0a9" text-anchor="start" letter-spacing="1.8">AMIR DALLAL · OPEN SOURCE</text>
+<text x="1164" y="54" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, 'Helvetica Neue', Arial, sans-serif" font-size="26" font-weight="800" fill="#e6eeea" text-anchor="end">takeout-receipt</text>
+<line x1="36" y1="80" x2="1164" y2="80" stroke="#2a3a35" stroke-width="1"/>
+<rect x="36" y="102" width="336" height="206" rx="18" fill="#2a2116" stroke="#e3a04a" stroke-opacity="0.45" stroke-width="1.5"/>
+<rect x="60" y="102" width="56" height="5" rx="2.5" fill="#e3a04a"/>
+<text x="60" y="140" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'DejaVu Sans Mono', monospace" font-size="12" font-weight="700" fill="#e3a04a" text-anchor="start" letter-spacing="1.6">WITHOUT IT</text>
+<text x="60" y="174" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, 'Helvetica Neue', Arial, sans-serif" font-size="22" font-weight="700" fill="#e6eeea" text-anchor="start">You left Google Photos</text>
+<g transform="translate(70.0 210.05) scale(1.0)"><circle cx="0" cy="0" r="10" fill="#2a2116" stroke="#e3a04a" stroke-width="2"/><path d="M-4 -4 L4 4 M4 -4 L-4 4" stroke="#e3a04a" stroke-width="2.2" stroke-linecap="round"/></g>
+<text x="92.0" y="216" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, 'Helvetica Neue', Arial, sans-serif" font-size="17" font-weight="400" fill="#e6eeea" text-anchor="start">Metadata split into JSON files</text>
+<g transform="translate(70.0 246.05) scale(1.0)"><circle cx="0" cy="0" r="10" fill="#2a2116" stroke="#e3a04a" stroke-width="2"/><path d="M-4 -4 L4 4 M4 -4 L-4 4" stroke="#e3a04a" stroke-width="2.2" stroke-linecap="round"/></g>
+<text x="92.0" y="252" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, 'Helvetica Neue', Arial, sans-serif" font-size="17" font-weight="400" fill="#e6eeea" text-anchor="start">Dates and names rewritten</text>
+<g transform="translate(70.0 282.05) scale(1.0)"><circle cx="0" cy="0" r="10" fill="#2a2116" stroke="#e3a04a" stroke-width="2"/><path d="M-4 -4 L4 4 M4 -4 L-4 4" stroke="#e3a04a" stroke-width="2.2" stroke-linecap="round"/></g>
+<text x="92.0" y="288" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, 'Helvetica Neue', Arial, sans-serif" font-size="17" font-weight="400" fill="#e6eeea" text-anchor="start">No list of what arrived</text>
+<line x1="378" y1="205.0" x2="404" y2="205.0" stroke="#1f8f78" stroke-width="3" stroke-linecap="round"/><path d="M400 197.0 L412 205.0 L400 213.0" fill="none" stroke="#1f8f78" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/><circle cx="391.0" cy="205.0" r="0"/>
+<rect x="418" y="100" width="364" height="222" rx="18" fill="#2f6b5d" opacity="0.55"/>
+<rect x="418" y="94" width="364" height="222" rx="18" fill="#1f8f78"/>
+<text x="442" y="132" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'DejaVu Sans Mono', monospace" font-size="12" font-weight="700" fill="#ffffff" text-anchor="start" letter-spacing="1.6">WHAT IT DOES</text>
+<text x="442" y="166" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, 'Helvetica Neue', Arial, sans-serif" font-size="22" font-weight="700" fill="#ffffff" text-anchor="start">It checks every photo</text>
+<g transform="translate(452.0 202.05) scale(1.0)"><circle cx="0" cy="0" r="4.5" fill="#ffffff"/></g>
+<text x="474.0" y="208" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, 'Helvetica Neue', Arial, sans-serif" font-size="17" font-weight="500" fill="#ffffff" text-anchor="start">Matches by image, not name</text>
+<g transform="translate(452.0 238.05) scale(1.0)"><circle cx="0" cy="0" r="4.5" fill="#ffffff"/></g>
+<text x="474.0" y="244" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, 'Helvetica Neue', Arial, sans-serif" font-size="17" font-weight="500" fill="#ffffff" text-anchor="start">Pairs each sidecar correctly</text>
+<g transform="translate(452.0 274.05) scale(1.0)"><circle cx="0" cy="0" r="4.5" fill="#ffffff"/></g>
+<text x="474.0" y="280" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, 'Helvetica Neue', Arial, sans-serif" font-size="17" font-weight="500" fill="#ffffff" text-anchor="start">Reconciles your typed count</text>
+<line x1="788" y1="205.0" x2="814" y2="205.0" stroke="#1f8f78" stroke-width="3" stroke-linecap="round"/><path d="M810 197.0 L822 205.0 L810 213.0" fill="none" stroke="#1f8f78" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/><circle cx="801.0" cy="205.0" r="0"/>
+<rect x="828" y="102" width="336" height="206" rx="18" fill="#15261b" stroke="#63c784" stroke-opacity="0.45" stroke-width="1.5"/>
+<rect x="852" y="102" width="56" height="5" rx="2.5" fill="#63c784"/>
+<text x="852" y="140" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'DejaVu Sans Mono', monospace" font-size="12" font-weight="700" fill="#63c784" text-anchor="start" letter-spacing="1.6">WITH IT</text>
+<text x="852" y="174" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, 'Helvetica Neue', Arial, sans-serif" font-size="22" font-weight="700" fill="#e6eeea" text-anchor="start">You get a receipt</text>
+<g transform="translate(862.0 210.05) scale(1.0)"><circle cx="0" cy="0" r="10" fill="#63c784"/><path d="M-4.5 0.5 L-1.2 3.8 L4.8 -3.6" fill="none" stroke="#111a18" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></g>
+<text x="884.0" y="216" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, 'Helvetica Neue', Arial, sans-serif" font-size="17" font-weight="400" fill="#e6eeea" text-anchor="start">Found, lost or skipped</text>
+<g transform="translate(862.0 246.05) scale(1.0)"><circle cx="0" cy="0" r="10" fill="#63c784"/><path d="M-4.5 0.5 L-1.2 3.8 L4.8 -3.6" fill="none" stroke="#111a18" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></g>
+<text x="884.0" y="252" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, 'Helvetica Neue', Arial, sans-serif" font-size="17" font-weight="400" fill="#e6eeea" text-anchor="start">Every missing photo, by name</text>
+<g transform="translate(862.0 282.05) scale(1.0)"><circle cx="0" cy="0" r="10" fill="#63c784"/><path d="M-4.5 0.5 L-1.2 3.8 L4.8 -3.6" fill="none" stroke="#111a18" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></g>
+<text x="884.0" y="288" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, 'Helvetica Neue', Arial, sans-serif" font-size="17" font-weight="400" fill="#e6eeea" text-anchor="start">Edits and duplicates flagged</text>
+<text x="36" y="366" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, 'Helvetica Neue', Arial, sans-serif" font-size="30" font-weight="800" fill="#e6eeea" text-anchor="start">Did every Google Photos picture make it?</text>
+<text x="36" y="398" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'DejaVu Sans Mono', monospace" font-size="15" font-weight="500" fill="#9db0a9" text-anchor="start">Checks your Takeout against your photo folder. Offline, read-only.</text>
+</svg>

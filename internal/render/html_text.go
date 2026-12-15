@@ -1,0 +1,126 @@
+package render
+
+import (
+	"fmt"
+	"strings"
+	"time"
+	"unicode"
+
+	"github.com/amirdallal/takeout-receipt/internal/receipt"
+)
+
+// facts is the "About this receipt" list. A shareable copy has no names, so none are shown.
+func facts(r *receipt.Receipt, loc *time.Location) []fact {
+	src := many(r.Source.PartsCount, "zip part", "zip parts")
+	if r.Source.Kind == receipt.SourceFolder {
+		src = "an unpacked folder"
+	}
+	fs := []fact{
+		{"Checked", r.Run.FinishedAt.In(loc).Format("2 January 2006, 15:04 MST")},
+		{"Export", sprintf("%s holding %s, of which %s", src, many(r.Source.EntriesTotal, "file", "files"),
+			many(r.Source.SidecarsTotal, "metadata file", "metadata files"))},
+		{"Folder", sprintf("%s, %s", folderName(r), many(r.Target.AssetsTotal, "file", "files"))},
+	}
+	if r.Source.Name != "" {
+		fs[1].Value = visible(r.Source.Name) + ": " + fs[1].Value
+	}
+	bi := visible(r.Run.Tool.Name + " " + r.Run.Tool.Version)
+	if r.Run.Tool.Commit != "" {
+		bi += " (" + visible(r.Run.Tool.Commit) + ")"
+	}
+	return append(fs, fact{"Made by", bi}, fact{"Receipt number", visible(r.Run.ID)})
+}
+
+func folderName(r *receipt.Receipt) string {
+	if r.Target.Name == "" {
+		return "the folder"
+	}
+	return "the folder “" + visible(r.Target.Name) + "”"
+}
+
+func reasonText(code string) string {
+	if s, ok := reasonEN[code]; ok {
+		return s
+	}
+	return sprintf("Other (%s).", visible(code))
+}
+
+func roleText(role string) string {
+	if s, ok := roleEN[role]; ok {
+		return s
+	}
+	return "other part " + visible(role)
+}
+
+func kindText(kind string) string {
+	if s, ok := kindEN[kind]; ok {
+		return s
+	}
+	return "other (" + visible(kind) + ")"
+}
+
+func checkClass(s receipt.CheckStatus) string {
+	switch s {
+	case receipt.CheckPass:
+		return "ok"
+	case receipt.CheckFail:
+		return "bad"
+	}
+	return "look"
+}
+
+func rowCap(o Options) int {
+	if o.RowCap > 0 {
+		return o.RowCap
+	}
+	return defaultRowCap
+}
+
+// location resolves Options.TimeZone; an unknown or empty name means UTC.
+func location(tz string) *time.Location {
+	if tz != "" {
+		if l, err := time.LoadLocation(tz); err == nil {
+			return l
+		}
+	}
+	return time.UTC
+}
+
+// visible makes control characters and bidi controls readable instead of active, so a file name
+// cannot hide or reorder the text around it (ARCHITECTURE.md, Security). HTML escaping is left
+// to html/template.
+func visible(s string) string {
+	if strings.IndexFunc(s, hidden) < 0 {
+		return s
+	}
+	var b strings.Builder
+	for _, r := range s {
+		if hidden(r) {
+			fmt.Fprintf(&b, "[U+%04X]", r)
+		} else {
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
+}
+
+func hidden(r rune) bool {
+	return unicode.IsControl(r) || unicode.Is(unicode.Bidi_Control, r) || r == 0x200b || r == 0xfeff
+}
+
+func deref(p *int64) int64 {
+	if p == nil {
+		return 0
+	}
+	return *p
+}
+
+// many writes a count with its noun in the right number: many(1, "item", "items") is "1 item".
+func many[N int | int64](n N, one, more string) string {
+	if n == 1 {
+		return "1 " + one
+	}
+	return fmt.Sprintf("%d %s", n, more)
+}
+
+func sprintf(format string, a ...any) string { return fmt.Sprintf(format, a...) }

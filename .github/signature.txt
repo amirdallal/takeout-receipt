@@ -1,0 +1,21 @@
+takeout-receipt  ·  Did every Google Photos picture make it?
+
+╭─ WITHOUT IT ──────────────────────╮
+│ ✗ Metadata split into JSON files  │
+│ ✗ Dates and names rewritten       │
+│ ✗ No list of what arrived         │
+╰───────────────────────────────────╯
+                  │
+                  ▼
+╭─ IT CHECKS EVERY PHOTO ───────────╮
+│ • Matches by image, not name      │
+│ • Pairs each sidecar correctly    │
+│ • Reconciles your typed count     │
+╰───────────────────────────────────╯
+                  │
+                  ▼
+╭─ WITH IT ─────────────────────────╮
+│ ✓ Found, lost or skipped          │
+│ ✓ Every missing photo, by name    │
+│ ✓ Edits and duplicates flagged    │
+╰───────────────────────────────────╯

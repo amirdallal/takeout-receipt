@@ -1,0 +1,6 @@
+{"name": "takeout-receipt",
+ "tagline": "Did every Google Photos picture make it?",
+ "subline": "Checks your Takeout against your photo folder. Offline, read-only.",
+ "before": {"title": "You left Google Photos", "lines": ["Metadata split into JSON files", "Dates and names rewritten", "No list of what arrived"]},
+ "tool": {"title": "It checks every photo", "lines": ["Matches by image, not name", "Pairs each sidecar correctly", "Reconciles your typed count"]},
+ "after": {"title": "You get a receipt", "lines": ["Found, lost or skipped", "Every missing photo, by name", "Edits and duplicates flagged"]}}

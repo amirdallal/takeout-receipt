@@ -1,0 +1,60 @@
+name: release
+
+# Runs only when a version tag (v0.1.0, ...) is pushed. It tests, builds static binaries for
+# linux, macOS and windows on amd64 and arm64, writes checksums.txt, and attaches them to a
+# DRAFT GitHub Release. A person reviews the draft and publishes it by hand.
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write # create the draft release and upload its files; nothing else
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false # a release builds from a clean module cache
+      - name: test
+        run: go test ./...
+      - name: build
+        env:
+          CGO_ENABLED: "0"
+          VERSION: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          pkg=github.com/amirdallal/takeout-receipt/internal/buildinfo
+          ldflags="-s -w -X ${pkg}.Version=${VERSION} -X ${pkg}.Commit=${GITHUB_SHA::12}"
+          mkdir -p dist
+          for os in linux darwin windows; do
+            for arch in amd64 arm64; do
+              ext=""; [ "$os" = windows ] && ext=".exe"
+              out="dist/takeout-receipt_${VERSION}_${os}_${arch}${ext}"
+              GOOS=$os GOARCH=$arch go build -trimpath -ldflags "$ldflags" -o "$out" ./cmd/takeout-receipt
+            done
+          done
+          (cd dist && sha256sum takeout-receipt_* > checksums.txt)
+          cat dist/checksums.txt
+      - name: version check
+        env:
+          VERSION: ${{ github.ref_name }}
+        run: ./dist/takeout-receipt_"${VERSION}"_linux_amd64 version | grep -F -- "$VERSION"
+      - name: draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --draft --verify-tag --title "$TAG" --generate-notes dist/*

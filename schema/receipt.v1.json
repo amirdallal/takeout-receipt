@@ -1,0 +1,318 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/amirdallal/takeout-receipt/schema/receipt.v1.json",
+  "title": "Takeout Receipt, version 1",
+  "description": "The receipt contract. Normative text: docs/RECEIPT-SPEC.md and docs/RECEIPT-CODES.md. Producers validate the envelope and each row against this schema; consumers ignore unknown fields.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["format", "schema_version", "run", "source", "target", "checks", "totals", "verdict", "items"],
+  "properties": {
+    "format": { "const": "takeout-receipt" },
+    "schema_version": { "type": "string", "pattern": "^1\\.(0|[1-9][0-9]*)$" },
+    "run": { "$ref": "#/$defs/run" },
+    "source": { "$ref": "#/$defs/source" },
+    "target": { "$ref": "#/$defs/target" },
+    "checks": { "type": "array", "items": { "$ref": "#/$defs/check" } },
+    "totals": { "$ref": "#/$defs/totals" },
+    "verdict": { "$ref": "#/$defs/verdict" },
+    "items": { "type": "array" }
+  },
+  "allOf": [
+    {
+      "if": { "properties": { "run": { "properties": { "redaction": { "const": "share" } } } } },
+      "then": {
+        "properties": {
+          "source": { "$ref": "#/$defs/source_shared" },
+          "target": { "$ref": "#/$defs/target_shared" },
+          "items": { "items": { "$ref": "#/$defs/item_shared" } }
+        }
+      },
+      "else": { "properties": { "items": { "items": { "$ref": "#/$defs/item" } } } }
+    }
+  ],
+  "$defs": {
+    "count": { "type": "integer", "minimum": 0 },
+    "time": { "type": "string", "format": "date-time" },
+    "code": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$" },
+    "hex": { "type": "string", "pattern": "^[0-9a-f]+$" },
+    "rel_path": {
+      "description": "Archive- or target-relative path with / separators. Never absolute.",
+      "type": "string",
+      "minLength": 1,
+      "not": { "pattern": "^(/|\\\\|[A-Za-z]:)" }
+    },
+
+    "run": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "tool", "platform", "started_at", "finished_at", "completed", "redaction", "options"],
+      "properties": {
+        "id": { "type": "string", "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$" },
+        "tool": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["name", "version", "commit"],
+          "properties": {
+            "name": { "const": "takeout-receipt" },
+            "version": { "type": "string", "minLength": 1 },
+            "commit": { "type": "string", "pattern": "^([0-9a-f]{7,40})?$" }
+          }
+        },
+        "platform": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["os", "arch"],
+          "properties": { "os": { "$ref": "#/$defs/code" }, "arch": { "$ref": "#/$defs/code" } }
+        },
+        "started_at": { "$ref": "#/$defs/time" },
+        "finished_at": { "$ref": "#/$defs/time" },
+        "completed": { "type": "boolean" },
+        "redaction": { "enum": ["none", "share"] },
+        "options": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["levels", "probable_time_tolerance_seconds", "importer_profile", "rules_version"],
+          "properties": {
+            "levels": {
+              "type": "array",
+              "uniqueItems": true,
+              "items": { "enum": ["exact", "content", "probable"] }
+            },
+            "probable_time_tolerance_seconds": { "$ref": "#/$defs/count" },
+            "importer_profile": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["name", "rules_version"],
+              "properties": {
+                "name": { "$ref": "#/$defs/code" },
+                "rules_version": { "type": "string", "minLength": 1 }
+              }
+            },
+            "rules_version": { "type": "string", "minLength": 1 }
+          }
+        }
+      }
+    },
+
+    "part": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["number", "size_bytes", "status"],
+      "properties": {
+        "number": { "type": "integer", "minimum": 1 },
+        "name": { "type": "string", "minLength": 1, "pattern": "^[^/\\\\]+$" },
+        "size_bytes": { "$ref": "#/$defs/count" },
+        "status": { "enum": ["read", "unreadable"] }
+      }
+    },
+    "source": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "parts_count", "parts", "entries_total", "sidecars_total"],
+      "properties": {
+        "kind": { "enum": ["takeout_zips", "takeout_folder"] },
+        "name": { "type": "string", "minLength": 1, "pattern": "^[^/\\\\]+$" },
+        "export_stamp": { "type": "string", "pattern": "^[0-9]{8}T[0-9]{6}Z$" },
+        "parts_count": { "$ref": "#/$defs/count" },
+        "parts": { "type": "array", "items": { "$ref": "#/$defs/part" } },
+        "entries_total": { "$ref": "#/$defs/count" },
+        "sidecars_total": { "$ref": "#/$defs/count" }
+      }
+    },
+    "source_shared": {
+      "properties": {
+        "name": false,
+        "export_stamp": false,
+        "parts": { "items": { "properties": { "name": false } } }
+      }
+    },
+
+    "target": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "capabilities", "assets_total"],
+      "properties": {
+        "kind": { "$ref": "#/$defs/code" },
+        "name": { "type": "string", "minLength": 1, "pattern": "^[^/\\\\@?#:]+$" },
+        "server_version": { "type": "string", "minLength": 1 },
+        "capabilities": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": { "type": "string", "pattern": "^[a-z][a-z0-9_]*(:[a-z0-9_]+)?$" }
+        },
+        "assets_total": { "$ref": "#/$defs/count" }
+      }
+    },
+    "target_shared": { "properties": { "name": false, "server_version": false } },
+
+    "check": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "status"],
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)+$" },
+        "status": { "enum": ["pass", "warn", "fail", "not_run"] },
+        "observed": { "$ref": "#/$defs/count" },
+        "expected": { "$ref": "#/$defs/count" },
+        "detail": { "$ref": "#/$defs/code" }
+      },
+      "if": { "properties": { "id": { "const": "archive.user_count" } } },
+      "then": { "properties": { "status": { "enum": ["pass", "warn", "not_run"] } } }
+    },
+
+    "status_counts": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["matched", "partial", "lost", "skipped", "error", "not_checked"],
+      "properties": {
+        "matched": { "$ref": "#/$defs/count" },
+        "partial": { "$ref": "#/$defs/count" },
+        "lost": { "$ref": "#/$defs/count" },
+        "skipped": { "$ref": "#/$defs/count" },
+        "error": { "$ref": "#/$defs/count" },
+        "not_checked": { "$ref": "#/$defs/count" }
+      }
+    },
+    "level_counts": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["exact", "content", "probable", "none"],
+      "properties": {
+        "exact": { "$ref": "#/$defs/count" },
+        "content": { "$ref": "#/$defs/count" },
+        "probable": { "$ref": "#/$defs/count" },
+        "none": { "$ref": "#/$defs/count" }
+      }
+    },
+    "totals": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["items", "components", "bytes", "by_status", "by_level", "needs_review", "target_assets_matched"],
+      "properties": {
+        "items": { "$ref": "#/$defs/count" },
+        "components": { "$ref": "#/$defs/count" },
+        "bytes": { "$ref": "#/$defs/count" },
+        "by_status": { "$ref": "#/$defs/status_counts" },
+        "by_level": { "$ref": "#/$defs/level_counts" },
+        "needs_review": { "$ref": "#/$defs/count" },
+        "target_assets_matched": { "$ref": "#/$defs/count" }
+      }
+    },
+    "verdict": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["outcome"],
+      "properties": {
+        "outcome": { "enum": ["all_accounted_for", "review_needed", "items_missing", "incomplete"] }
+      }
+    },
+
+    "level": { "enum": ["exact", "content", "probable", "none"] },
+    "location": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path"],
+      "properties": {
+        "part": { "type": "string", "minLength": 1, "pattern": "^[^/\\\\]+$" },
+        "path": { "$ref": "#/$defs/rel_path" }
+      }
+    },
+    "match": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["level", "reason"],
+      "properties": {
+        "level": { "$ref": "#/$defs/level" },
+        "reason": { "$ref": "#/$defs/code" },
+        "evidence": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["algo", "origin"],
+          "properties": {
+            "algo": { "type": "string", "pattern": "^[a-z][a-z0-9_]*(/[a-z0-9_]+)*$" },
+            "origin": { "enum": ["computed", "reported"] }
+          }
+        },
+        "target": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["ref", "state"],
+          "properties": {
+            "ref": { "type": "string", "minLength": 1 },
+            "path": { "$ref": "#/$defs/rel_path" },
+            "state": { "enum": ["active", "trashed", "archived", "offline"] }
+          }
+        }
+      }
+    },
+    "component": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["role", "status", "ext", "match"],
+      "properties": {
+        "role": { "$ref": "#/$defs/code" },
+        "status": { "enum": ["matched", "lost", "skipped", "error", "not_checked"] },
+        "ext": { "type": "string", "pattern": "^[a-z0-9]{0,10}$" },
+        "size_bytes": { "$ref": "#/$defs/count" },
+        "part": { "type": "string", "minLength": 1, "pattern": "^[^/\\\\]+$" },
+        "path": { "$ref": "#/$defs/rel_path" },
+        "also_in": { "type": "array", "items": { "$ref": "#/$defs/location" } },
+        "digests": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+            "sha1": { "type": "string", "pattern": "^[0-9a-f]{40}$" }
+          }
+        },
+        "content": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["algo", "kind", "version", "sum"],
+          "properties": {
+            "algo": { "$ref": "#/$defs/code" },
+            "kind": { "$ref": "#/$defs/code" },
+            "version": { "type": "integer", "minimum": 1 },
+            "sum": { "$ref": "#/$defs/hex" }
+          }
+        },
+        "match": { "$ref": "#/$defs/match" }
+      }
+    },
+    "item": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "kind", "status", "level", "review", "components"],
+      "properties": {
+        "id": { "type": "string", "pattern": "^i[1-9][0-9]*$" },
+        "kind": { "$ref": "#/$defs/code" },
+        "status": { "enum": ["matched", "partial", "lost", "skipped", "error", "not_checked"] },
+        "level": { "$ref": "#/$defs/level" },
+        "review": { "type": "boolean" },
+        "taken_at": { "$ref": "#/$defs/time" },
+        "albums": { "type": "array", "items": { "type": "string", "minLength": 1 } },
+        "components": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/component" } }
+      }
+    },
+    "item_shared": {
+      "allOf": [{ "$ref": "#/$defs/item" }],
+      "properties": {
+        "taken_at": false,
+        "albums": false,
+        "components": {
+          "items": {
+            "properties": {
+              "size_bytes": false,
+              "part": false,
+              "path": false,
+              "also_in": false,
+              "digests": false,
+              "content": false,
+              "match": { "properties": { "target": false } }
+            }
+          }
+        }
+      }
+    }
+  }
+}
