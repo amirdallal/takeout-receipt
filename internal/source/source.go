@@ -31,6 +31,11 @@ type Description struct {
 	Kind        Kind
 	Name        string // export base name, e.g. "takeout-20261201T101500Z", or the folder base name
 	ExportStamp string // "20261201T101500Z" when the part names carry one
+	// OtherSeriesParts names the zip parts beside the one given that carry the same prefix and
+	// stamp but another series number ("…Z-2-001.zip" next to "…Z-1-001.zip"). They are never
+	// read: the same archive path can be a different file in each series, so merging them would
+	// be a guess (B-1). Any name here fails the archive check.
+	OtherSeriesParts []string
 }
 
 // Part is one numbered zip part found next to the others.

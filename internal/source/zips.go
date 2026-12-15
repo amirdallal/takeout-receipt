@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strings"
 )
 
 // ErrNotTakeout is returned by Open for a file that is not a Takeout zip part.
@@ -39,32 +40,71 @@ type zipSource struct {
 	parts []*zipPart
 }
 
+// errPartNotListed is returned when the part given cannot be found in its own folder's listing.
+var errPartNotListed = errors.New("source: the zip part given is not in its folder's listing")
+
 func openZips(ctx context.Context, path string) (*zipSource, error) {
 	dir, base := filepath.Split(path)
-	want, ok := ParsePartName(base)
-	if !ok {
-		return nil, ErrNotTakeout
-	}
 	if dir == "" {
 		dir = "."
+	}
+	given, err := os.Stat(path)
+	if err != nil {
+		return nil, fmt.Errorf("source: %w", err)
 	}
 	des, err := os.ReadDir(dir)
 	if err != nil {
 		return nil, fmt.Errorf("source: %w", err)
 	}
-	s := &zipSource{desc: Description{Kind: KindZips, Name: want.Export(), ExportStamp: want.Stamp}}
+	// The series key is taken from the part's own spelling in the listing, found by file
+	// identity: on a case-insensitive volume the name typed may differ from the name stored, and
+	// a key built from the typed name would match no sibling, not even the part itself (A-21).
+	type cand struct {
+		name string
+		pn   PartName
+	}
+	var cands []cand
+	var want PartName
+	found := false
 	for _, de := range des {
 		if err := ctx.Err(); err != nil {
-			s.Close()
 			return nil, err
 		}
 		pn, ok := ParsePartName(de.Name())
-		if !ok || pn.key() != want.key() || de.IsDir() {
+		if !ok || de.IsDir() {
 			continue
 		}
-		s.parts = append(s.parts, openPart(filepath.Join(dir, de.Name()), de.Name(), pn.Number))
+		cands = append(cands, cand{de.Name(), pn})
+		switch {
+		case de.Name() == base:
+			want, found = pn, true // the typed spelling wins outright
+		case found || !strings.EqualFold(de.Name(), base):
+			// Identity is asked only of a name that differs from the typed one by case: some
+			// network volumes report no file ids, where every file would "match".
+		default:
+			if fi, err := os.Stat(filepath.Join(dir, de.Name())); err == nil && os.SameFile(fi, given) {
+				want, found = pn, true
+			}
+		}
+	}
+	if !found {
+		if _, ok := ParsePartName(base); !ok {
+			return nil, ErrNotTakeout
+		}
+		return nil, errPartNotListed
+	}
+	s := &zipSource{desc: Description{Kind: KindZips, Name: want.Export(), ExportStamp: want.Stamp}}
+	for _, c := range cands {
+		switch {
+		case c.pn.key() == want.key():
+			s.parts = append(s.parts, openPart(filepath.Join(dir, c.name), c.name, c.pn.Number))
+		case c.pn.Prefix == want.Prefix && c.pn.Stamp == want.Stamp:
+			// Another series of the same export: not read, and reported (B-1).
+			s.desc.OtherSeriesParts = append(s.desc.OtherSeriesParts, c.name)
+		}
 	}
 	sort.Slice(s.parts, func(i, j int) bool { return s.parts[i].Number < s.parts[j].Number })
+	sort.Strings(s.desc.OtherSeriesParts)
 	return s, nil
 }
 
@@ -119,7 +159,14 @@ func (s *zipSource) Entries(ctx context.Context) iter.Seq2[Entry, error] {
 					continue
 				}
 				if err := CheckName(f.Name); err != nil {
-					ee := &EntryError{Path: safePath(f.Name), Reason: ReasonCorrupt, Err: err}
+					ee := &EntryError{Path: escapeInvalid(safePath(f.Name)), Reason: ReasonCorrupt, Err: err}
+					if !yield(Entry{Part: p.Name, Path: ee.Path}, ee) {
+						return
+					}
+					continue
+				}
+				if err := checkSize(f); err != nil {
+					ee := &EntryError{Path: escapeInvalid(f.Name), Reason: ReasonCorrupt, Err: err}
 					if !yield(Entry{Part: p.Name, Path: ee.Path}, ee) {
 						return
 					}
@@ -134,8 +181,8 @@ func (s *zipSource) Entries(ctx context.Context) iter.Seq2[Entry, error] {
 }
 
 func zipEntry(part string, f *zip.File) Entry {
-	size := int64(f.UncompressedSize64)
-	name := f.Name
+	size := int64(f.UncompressedSize64) // checkSize has bounded it
+	name := escapeInvalid(f.Name)
 	return NewEntry(part, name, size, f.Modified, f.CRC32, func() (io.ReadCloser, error) {
 		rc, err := f.Open()
 		if err != nil {
@@ -144,46 +191,6 @@ func zipEntry(part string, f *zip.File) Entry {
 		return &boundedReader{rc: rc, left: size, path: name, reason: ReasonCorrupt}, nil
 	})
 }
-
-// boundedReader stops a stream that yields more than its declared size (a zip-bomb guard on top
-// of archive/zip's own checks) and turns read failures into *EntryError.
-type boundedReader struct {
-	rc     io.ReadCloser
-	left   int64
-	path   string
-	reason string // for read failures: ReasonCorrupt in a zip, ReasonUnreadable in a folder
-}
-
-var errTooLong = errors.New("entry longer than its declared size")
-
-func (b *boundedReader) Read(p []byte) (int, error) {
-	if b.left <= 0 {
-		// Probe one byte: a stream that goes on past its declared size is corrupt.
-		var one [1]byte
-		n, err := b.rc.Read(one[:])
-		if n > 0 {
-			return 0, &EntryError{Path: b.path, Reason: ReasonCorrupt, Err: errTooLong}
-		}
-		if err == nil || err == io.EOF {
-			return 0, io.EOF
-		}
-		return 0, &EntryError{Path: b.path, Reason: b.reason, Err: err}
-	}
-	if int64(len(p)) > b.left {
-		p = p[:b.left]
-	}
-	n, err := b.rc.Read(p)
-	b.left -= int64(n)
-	if err != nil && err != io.EOF {
-		return n, &EntryError{Path: b.path, Reason: b.reason, Err: err}
-	}
-	if err == io.EOF && b.left > 0 {
-		return n, &EntryError{Path: b.path, Reason: ReasonCorrupt, Err: io.ErrUnexpectedEOF}
-	}
-	return n, err
-}
-
-func (b *boundedReader) Close() error { return b.rc.Close() }
 
 func (s *zipSource) Close() error {
 	var first error

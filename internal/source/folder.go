@@ -43,7 +43,7 @@ func (s *folderSource) Entries(ctx context.Context) iter.Seq2[Entry, error] {
 			}
 			rel := "."
 			if r, err := filepath.Rel(s.root, full); err == nil {
-				rel = filepath.ToSlash(r)
+				rel = escapeInvalid(filepath.ToSlash(r)) // a label only: the opener keeps full
 			}
 			if werr != nil {
 				if full == s.root {
