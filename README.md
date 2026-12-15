@@ -216,4 +216,6 @@ checked against saved copies and with hostile file names.
 
 ---
 
-Part of [Amir Dallal's open-source work](https://github.com/amirdallal)
+Part of [Amir Dallal's open-source work](https://github.com/amirdallal). Also:
+[checked-skills](https://github.com/amirdallal/checked-skills) ·
+[webmcp-parity](https://github.com/amirdallal/webmcp-parity)
