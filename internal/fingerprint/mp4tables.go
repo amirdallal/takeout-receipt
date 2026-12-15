@@ -88,6 +88,7 @@ func (m *movie) table(s *stream, b box, t *track) error {
 // give equal output.
 func (m *movie) chunkPositions(w io.Writer) error {
 	var buf [16]byte
+	var covered uint64 // sample bytes located inside mdat, over all tracks
 	for _, t := range m.tracks {
 		if !t.hasSamples {
 			frame(w, "track-without-samples", 0)
@@ -121,6 +122,7 @@ func (m *movie) chunkPositions(w io.Writer) error {
 			if !ok {
 				return errBad
 			}
+			covered += size
 			binary.BigEndian.PutUint64(buf[:8], uint64(idx))
 			binary.BigEndian.PutUint64(buf[8:], rel)
 			w.Write(buf[:])
@@ -128,6 +130,9 @@ func (m *movie) chunkPositions(w io.Writer) error {
 		if sample != t.nSamples {
 			return errBad
 		}
+	}
+	if covered == 0 {
+		return errBad // no track has sample data: nothing of the movie itself would be hashed
 	}
 	return nil
 }

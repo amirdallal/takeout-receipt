@@ -25,6 +25,7 @@ func parseJPEG(s *stream) (string, error) {
 				return "", errBad
 			}
 			frame(s.h, "eoi", 0)
+			s.snapshot() // the sum without the trailer, for Result.Still
 			return "jpeg", hashTrailer(s)
 		case m == 0xD8 || m == 0x01 || (m >= 0xD0 && m <= 0xD7):
 			// A second SOI, TEM or RSTn outside entropy-coded data.

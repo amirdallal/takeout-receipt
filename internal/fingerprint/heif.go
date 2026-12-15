@@ -93,8 +93,10 @@ func parseHEIF(s *stream, kind string) (string, error) {
 }
 
 // layout picks the image items (sorted by ID), hashes their idat data, and
-// returns the file extents of the rest sorted by offset. Extents of one item
-// must be ascending and no two extents may overlap.
+// returns the file extents of the rest sorted by offset. Every image item must
+// be located and have data (an item without any would add nothing to the sum,
+// so two different files could share it). Extents of one item must be
+// ascending and no two extents may overlap; idat bytes may be used once.
 func (hm *heifMeta) layout(dataH map[uint32]hash.Hash) ([]*heifItem, []*extent, bool) {
 	var items []*heifItem
 	for _, it := range hm.items {
@@ -104,10 +106,14 @@ func (hm *heifMeta) layout(dataH map[uint32]hash.Hash) ([]*heifItem, []*extent, 
 	}
 	sort.Slice(items, func(i, j int) bool { return items[i].id < items[j].id })
 	var exts []*extent
+	var idatUsed uint64
 	for _, it := range items {
+		if !it.located {
+			return nil, nil, false
+		}
 		h := sha256.New()
 		dataH[it.id] = h
-		var last uint64
+		var last, total uint64
 		for j, e := range it.extents {
 			if it.method == 1 {
 				off, l := e[0], e[1]
@@ -120,6 +126,10 @@ func (hm *heifMeta) layout(dataH map[uint32]hash.Hash) ([]*heifItem, []*extent, 
 				if l > uint64(len(hm.idat))-off {
 					return nil, nil, false
 				}
+				if idatUsed += l; idatUsed > uint64(len(hm.idat)) {
+					return nil, nil, false // idat bytes referenced more than once
+				}
+				total += l
 				h.Write(hm.idat[off : off+l])
 				continue
 			}
@@ -128,7 +138,11 @@ func (hm *heifMeta) layout(dataH map[uint32]hash.Hash) ([]*heifItem, []*extent, 
 				return nil, nil, false
 			}
 			last = end
+			total += e[1]
 			exts = append(exts, &extent{off: e[0], end: end, h: h})
+		}
+		if total == 0 {
+			return nil, nil, false
 		}
 	}
 	sort.SliceStable(exts, func(i, j int) bool { return exts[i].off < exts[j].off })

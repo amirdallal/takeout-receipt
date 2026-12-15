@@ -40,7 +40,7 @@ func (b *builder) run(ctx context.Context, obs Observer) error {
 		}
 	}
 	b.entries += len(entries)
-	h := &sourceHasher{done: map[string]sums{}}
+	h := newSourceHasher(ctx, entries)
 	inv, err := source.Assemble(ctx, entries, source.Options{Digest: h.digest})
 	if err != nil {
 		return err
@@ -75,19 +75,24 @@ func (b *builder) run(ctx context.Context, obs Observer) error {
 	for _, l := range b.levels {
 		in.Levels = append(in.Levels, match.Level(l))
 	}
-	tr := newTargetReader(tgt)
+	tr := newTargetReader(tgt, h)
+	in.StillSum = h.stillSum
 	caps := b.tdesc.Capabilities
 	if slices.Contains(caps, target.CapBytes) {
 		in.Fingerprint = tr.fingerprint
 		in.CaptureTimes = tr.captureTimes
-		if b.tdesc.Kind == folder.Kind { // local: reading every unmatched media file is fine (D-030)
-			in.ContentScan = contentFormat
+		if b.tdesc.Kind == folder.Kind { // local: looking at every unmatched file is fine (D-030)
+			in.Scan = tr.scan
 		}
 	}
 	if slices.Contains(caps, target.CapCaptureTime) {
 		in.CaptureTimes = reportedTimes
 	}
 	if b.results, err = (match.Default{}).Match(ctx, in); err != nil {
+		b.results = nil
+		return err
+	}
+	if err := ctx.Err(); err != nil { // cancelled during the last read: not a completed run
 		b.results = nil
 		return err
 	}
@@ -130,16 +135,6 @@ func (b *builder) list(ctx context.Context, t target.Target, obs Observer) ([]ta
 func reportedTimes(_ context.Context, it *source.Item, _ *source.Component, a target.Asset) (src, dst time.Time, ok bool) {
 	return it.TakenAt, a.CapturedAt, !it.TakenAt.IsZero() && !a.CapturedAt.IsZero()
 }
-
-// contentExts are the extensions of the formats fingerprint.Content hashes (it detects the
-// format by its bytes; the extension only decides which files are worth reading).
-var contentExts = map[string]bool{
-	"jpg": true, "jpeg": true, "jpe": true, "jfif": true, "png": true, "gif": true, "webp": true,
-	"heic": true, "heif": true, "avif": true, "mp4": true, "m4v": true, "mov": true, "qt": true,
-	"3gp": true, "3g2": true,
-}
-
-func contentFormat(a target.Asset) bool { return contentExts[extOf(a.Path)] }
 
 // notAnItem reports whether an unreadable entry would not have been an item anyway.
 func notAnItem(p string) bool {

@@ -1,6 +1,7 @@
 package fingerprint
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"hash"
 	"hash/crc32"
@@ -8,7 +9,8 @@ import (
 )
 
 // pngMetadata lists the ancillary chunks that carry only metadata. Every
-// other chunk, known or not, is part of the payload.
+// other chunk, known or not, is part of the payload. pHYs (pixel density) is
+// handled in parsePNG: metadata when its pixels are square, hashed otherwise.
 var pngMetadata = map[string]bool{
 	"tEXt": true, "iTXt": true, "zTXt": true, "eXIf": true, "tIME": true,
 }
@@ -58,6 +60,19 @@ func parsePNG(s *stream) (string, error) {
 		crc.Write(hdr[4:8])
 		var dst io.Writer = crc
 		switch {
+		case typ == "pHYs" && n == 9:
+			// Square pixels (X density = Y density): metadata. Unequal densities set the pixel
+			// aspect ratio, which changes how the picture displays: hashed.
+			body := make([]byte, 9)
+			if err := s.full(body); err != nil {
+				return "", err
+			}
+			crc.Write(body)
+			if !bytes.Equal(body[0:4], body[4:8]) {
+				frame(s.h, typ, n)
+				s.h.Write(body)
+			}
+			n = 0
 		case pngMetadata[typ]:
 			// Not hashed.
 		case typ == "IDAT":

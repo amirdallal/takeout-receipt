@@ -85,14 +85,24 @@ build if that changes.
    photo's still and video become two components of one item, an `-edited` copy is a component
    of its original, and JSON sidecars attach to the media they describe (unattached sidecars feed
    an archive check).
-3. **Fingerprint.** For each component the engine reads the bytes once and feeds them to both
-   hashes in the same pass: SHA-256 and `fingerprint.Content`.
-4. **Index the target.** The folder target streams `Asset`s (ref, target path, name, size,
-   state). The engine builds lookup maps by size and digest and by normalised name. Target files
-   are read only when needed, each at most once, both hashes from that one read: for the exact
-   level, files whose size equals an unmatched component's; for the content level, every
-   still-unmatched file in a format `fingerprint.Content` handles (D-030). A future remote target
-   would hash only name-stem candidates instead, so a library is never downloaded whole.
+3. **Fingerprint.** For each component the engine reads the bytes once and takes everything it
+   needs from that pass: SHA-256, `fingerprint.Content` (with a Motion Photo JPEG's still-picture
+   sum) and the EXIF time `internal/capture` reads from the first 256 KiB. Two zip entries stored
+   under one name are hashed apart, never through one cached digest (each is then read for the
+   inventory and again for the fingerprint).
+4. **Index the target.** The folder target resolves the folder it was given once (it may itself
+   be a link), then streams `Asset`s (ref, target path, name, size, state). Links, junctions and
+   other reparse points inside it are not followed. One that resolves inside the folder is skipped
+   (its target is listed under its own path); any other is reported as a part that could not be
+   listed, so an unmatched item is then `error`, not `lost`. Opening a listed file checks that it
+   is still the regular file that was listed (identity, size, modification time). The engine
+   builds lookup maps by size and digest and by normalised name (Unicode NFC, lower case). Target
+   files are read only when needed, each at most once, both hashes and the EXIF time from that one
+   read: for the exact level, every file of a size an unmatched component has, indexed by digest
+   per size; for the content level, every still-unmatched file whose first bytes are a format
+   `fingerprint.Content` reads, whatever its name or extension (D-030; the start of other files is
+   looked at and the rest is not read). A future remote target would hash only name-stem
+   candidates instead, so a library is never downloaded whole.
 5. **Match.** For each component the matcher tries the levels in order — exact, content,
    probable — using only the capabilities the target declared. `probable` claims a target asset at
    most once (`RECEIPT-SPEC.md` §5.2). A component with no match is then offered to the
@@ -118,8 +128,12 @@ build if that changes.
   plus hash blocks (~ 64 KiB), independent of file size. `fingerprint.Content` takes an
   `io.Reader` and may buffer container metadata (an MP4 `moov` box, HEIC item tables) up to a cap
   its package documents; the engine budgets memory per worker as that cap plus 64 KiB.
-* **Sequential I/O per part.** Within one zip part entries are hashed in local-header offset order,
-  so a spinning disk or a USB drive reads forward. Parallelism is *across* parts, not within one.
+* **One reader per part.** Within one zip part entries are hashed one at a time, in the
+  inventory's order (by archive path, not by local-header offset, so the reads are not strictly
+  forward on disk). Parallelism is *across* parts, not within one; an extracted folder's files
+  are spread over the workers. `--jobs` sets the workers, capped at the number of parts (or
+  folder lanes) and at 64. The target side (exact, content and probable reads) is read by one
+  goroutine. A cancelled run stops at its next read and is never marked completed.
 * **What stays in memory** is the inventory: one compact record per component (path, size,
   times, fingerprints) — budget ≤ 512 bytes per component, so a 500 000-photo library stays under
   ~ 256 MiB. The fingerprint bytes themselves are not kept beyond the record.

@@ -3,9 +3,11 @@ package engine
 import (
 	"context"
 	"errors"
+	"strconv"
 	"strings"
 	"testing"
 
+	"github.com/amirdallal/takeout-receipt/internal/fingerprint"
 	"github.com/amirdallal/takeout-receipt/internal/receipt"
 	"github.com/amirdallal/takeout-receipt/internal/source/sourcetest"
 	"github.com/amirdallal/takeout-receipt/internal/testimg"
@@ -94,7 +96,7 @@ func TestRewrittenAndRenamed(t *testing.T) {
 	}
 	_, c := find(t, r, "real.jpg")
 	if c.Match.Level != receipt.LevelContent || c.Match.Reason != "same_media_metadata_differs" ||
-		c.Match.Evidence.Algo != "content/sha256/v1" || c.Content == nil || c.Content.Kind != "jpeg" {
+		c.Match.Evidence.Algo != "content/sha256/v"+strconv.Itoa(fingerprint.Version) || c.Content == nil || c.Content.Kind != "jpeg" {
 		t.Fatalf("rewritten: %+v", c)
 	}
 	_, c = find(t, r, "b.mp4")
