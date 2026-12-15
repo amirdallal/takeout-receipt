@@ -8,6 +8,7 @@ import (
 
 	"github.com/amirdallal/takeout-receipt/internal/engine"
 	"github.com/amirdallal/takeout-receipt/internal/receipt"
+	"github.com/amirdallal/takeout-receipt/internal/render"
 )
 
 // progress prints run progress to stderr. Event is called from worker goroutines.
@@ -76,37 +77,46 @@ func summary(w io.Writer, r *receipt.Receipt) {
 	if r.Verdict.Outcome == receipt.OutcomeAllAccountedFor {
 		fmt.Fprintf(w, "All %d items in this export were found in the target folder.\n", t.Items)
 	}
+	if t.Items == 0 {
+		fmt.Fprintln(w, "The export holds no photos or videos, so nothing could be checked. Make sure you gave the right zip part or folder.")
+	}
 	fmt.Fprintln(w, "This compares this Takeout export only: it cannot see items Google did not include in it.")
 
 	fmt.Fprintf(w, "\nItems in this export: %d\n", t.Items)
-	rows := []struct {
-		label string
-		n     int
-	}{
-		{"found, same file", t.ByLevel.Exact},
-		{"found, same picture with changed metadata", t.ByLevel.Content},
-		{"probably the same, please check", t.ByLevel.Probable},
-		{"partly found (an edited copy is missing)", t.ByStatus.Partial},
-		{"not found", t.ByStatus.Lost},
-		{"skipped by the importer", t.ByStatus.Skipped},
-		{"could not be read", t.ByStatus.Error},
-		{"not checked", t.ByStatus.NotChecked},
+	// The same exclusive rows as the HTML report, so they add up to the number of items
+	// (review A F-36, review B F-7).
+	var n [render.Buckets]int
+	for i := range r.Items {
+		n[render.Bucket(&r.Items[i])]++
 	}
-	for _, row := range rows {
-		if row.n > 0 {
-			fmt.Fprintf(w, "  %-44s %d\n", row.label+":", row.n)
+	for i, label := range bucketLabels {
+		if n[i] > 0 {
+			fmt.Fprintf(w, "  %-44s %d\n", label+":", n[i])
 		}
 	}
-	checks(w, r.Checks)
+	checks(w, r)
 	missing(w, r.Items)
 }
 
-func checks(w io.Writer, cs []receipt.Check) {
+// bucketLabels name render.Bucket's rows, in its order.
+var bucketLabels = [render.Buckets]string{
+	"found, same file",
+	"found, same picture with changed metadata",
+	"probably the same, please check",
+	"partly found (part of it is missing or unread)",
+	"not found",
+	"skipped by the importer",
+	"could not be read",
+	"not checked",
+}
+
+func checks(w io.Writer, r *receipt.Receipt) {
+	cs := r.Checks
 	var lines []string
 	for _, order := range []receipt.CheckStatus{receipt.CheckFail, receipt.CheckWarn} {
 		for _, c := range cs {
 			if c.Status == order {
-				lines = append(lines, checkText(c))
+				lines = append(lines, checkText(c)+render.CheckNote(r, c))
 			}
 		}
 	}
@@ -141,31 +151,60 @@ func checkText(c receipt.Check) string {
 	case engine.CheckSidecarPairing:
 		return fmt.Sprintf("%d item(s) share a name with another, and their metadata files differ: which metadata belongs to which cannot be told.", n(c.Observed))
 	case engine.CheckUserCount:
-		return fmt.Sprintf("The export has %d items; the number you entered is %d.", n(c.Observed), n(c.Expected))
+		s := fmt.Sprintf("The export has %d items; the number you entered is %d.", n(c.Observed), n(c.Expected))
+		if c.Detail == "count_unreliable" {
+			s += " Some files or zip parts could not be read, so this count may be off."
+		}
+		return s
+	case "archive.other_series":
+		return fmt.Sprintf("%d zip part(s) of another export with the same name and date were not read: check each export on its own.", n(c.Observed))
+	case "archive.metadata_readable":
+		return fmt.Sprintf("%d metadata file(s) could not be read or understood, so some dates may be missing.", n(c.Observed))
+	case "archive.live_pairing":
+		return fmt.Sprintf("%d Live Photo(s) had more than one possible partner and were left as separate items.", n(c.Observed))
+	case "archive.photos_scope":
+		return "Folders of several Google products and none named like Google Photos: all were read as photos."
+	case receipt.CheckHasItems:
+		return "The export holds no photos or videos."
 	case engine.CheckTargetReach:
 		return "The target folder could not be read."
 	case engine.CheckRunCompleted:
 		return "The check was stopped before it finished."
 	}
-	return fmt.Sprintf("%s: %s", c.ID, c.Status)
+	return render.Visible(fmt.Sprintf("%s: %s", c.ID, c.Status))
 }
 
-// missing lists items not found or not readable, by their path in the export.
+// missing lists the files to look at by their path in the export: not found, not readable,
+// skipped, or only probably found. Every untrusted value goes through render.Visible, so a name
+// cannot add lines or send control sequences to the terminal (review A, F-20).
 func missing(w io.Writer, items []receipt.Item) {
 	const limit = 50
-	var lines []string
+	// Files not found, unread or skipped come first, so the cap never hides one behind the
+	// files that were only probably found.
+	var lines, probable []string
 	for _, it := range items {
 		for _, c := range it.Components {
-			switch c.Status {
-			case receipt.StatusLost:
-				lines = append(lines, "not found:        "+c.Path)
-			case receipt.StatusError:
-				lines = append(lines, "could not read:   "+c.Path+" ("+c.Match.Reason+")")
-			case receipt.StatusSkipped:
-				lines = append(lines, "skipped:          "+c.Path+" ("+c.Match.Reason+")")
+			p, why := render.Visible(c.Path), render.Visible(c.Match.Reason)
+			if c.Role == receipt.RoleMotion {
+				// A Live or Motion Photo whose video is missing says so (TKR-F2 hand-over).
+				p += " (the motion video)"
+			}
+			switch {
+			case c.Status == receipt.StatusLost:
+				lines = append(lines, "not found:        "+p)
+			case c.Status == receipt.StatusError:
+				if t := c.Match.Target; t != nil && t.Path != "" {
+					why += "; in your folder: " + render.Visible(t.Path)
+				}
+				lines = append(lines, "could not read:   "+p+" ("+why+")")
+			case c.Status == receipt.StatusSkipped:
+				lines = append(lines, "skipped:          "+p+" ("+why+")")
+			case c.Status == receipt.StatusMatched && c.Match.Level == receipt.LevelProbable:
+				probable = append(probable, "probably the same, please check: "+p)
 			}
 		}
 	}
+	lines = append(lines, probable...)
 	if len(lines) == 0 {
 		return
 	}

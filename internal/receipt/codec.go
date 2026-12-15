@@ -71,7 +71,12 @@ func Encode(w io.Writer, r *Receipt) error {
 	if env.Checks == nil {
 		env.Checks = []Check{}
 	}
-	envJSON, err := json.Marshal(env)
+	var wire any = env
+	if r.Run.Redaction == RedactionShare {
+		// A shareable copy has its own wire shape: no run times, platform, commit or sizes.
+		wire = shareWire(&env)
+	}
+	envJSON, err := json.Marshal(wire)
 	if err != nil {
 		return fmt.Errorf("receipt: encode: %w", err)
 	}
@@ -116,11 +121,17 @@ func Encode(w io.Writer, r *Receipt) error {
 }
 
 // Decode reads a receipt. It is tolerant, as consumers must be (docs/RECEIPT-SPEC.md §10): it
-// checks the format and the major version and ignores fields it does not know.
+// checks the format and the major version and ignores fields it does not know. It refuses
+// anything after the receipt but white space, so two documents cannot pass as one. It does not
+// check that the derived fields agree with the rows: Recheck does that.
 func Decode(rd io.Reader) (*Receipt, error) {
 	var r Receipt
-	if err := json.NewDecoder(rd).Decode(&r); err != nil {
+	dec := json.NewDecoder(rd)
+	if err := dec.Decode(&r); err != nil {
 		return nil, fmt.Errorf("receipt: decode: %w", err)
+	}
+	if _, err := dec.Token(); err != io.EOF {
+		return nil, fmt.Errorf("receipt: decode: data after the receipt")
 	}
 	if r.Format != Format {
 		return nil, fmt.Errorf("receipt: decode: format %q is not %q", r.Format, Format)

@@ -22,14 +22,14 @@ import (
 	"io"
 	"os"
 	"os/signal"
-	"path/filepath"
 	"runtime"
-	"strings"
+	"time"
 
 	"github.com/amirdallal/takeout-receipt/internal/buildinfo"
 	"github.com/amirdallal/takeout-receipt/internal/engine"
 	"github.com/amirdallal/takeout-receipt/internal/importer"
 	"github.com/amirdallal/takeout-receipt/internal/receipt"
+	"github.com/amirdallal/takeout-receipt/internal/render"
 )
 
 // Exit codes (docs/RECEIPT-CODES.md §4).
@@ -140,12 +140,12 @@ func runCheck(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 	if f.html == "" {
 		f.html = htmlPath(f.out)
 	}
-	if f.html == f.out {
-		return usageError(stderr, fs, "--html and --out must name different files")
+	outs := []string{f.out, f.html}
+	if f.share {
+		outs = append(outs, sharePath(f.out), shareHTMLPath(f.out))
 	}
-	if inside(f.out, f.target) || inside(f.html, f.target) ||
-		(f.share && (inside(sharePath(f.out), f.target) || inside(shareHTMLPath(f.out), f.target))) {
-		return usageError(stderr, fs, "--out and --html must not be inside the --target folder: this tool never writes there")
+	if msg := guardCheck(f.takeout, f.target, outs); msg != "" {
+		return usageError(stderr, fs, "%s", render.Visible(msg))
 	}
 	cfg := engine.Config{
 		TakeoutPath: f.takeout, Target: engine.FolderTarget(f.target), Importer: f.importer,
@@ -162,16 +162,21 @@ func runCheck(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 	r, err := engine.Run(ctx, cfg, p)
 	p.finish()
 	if err != nil {
-		fmt.Fprintf(stderr, "takeout-receipt: %v\n", err)
+		// Engine errors can quote names from the export: show their control characters.
+		fmt.Fprintf(stderr, "takeout-receipt: %s\n", render.Visible(err.Error()))
 	}
 	if r == nil {
 		return exitIncomplete
 	}
+	// The outputs are written even after Ctrl-C, so a stopped run leaves its incomplete receipt
+	// and report (review A, F-35); a second bound keeps a stuck write from hanging the tool.
+	wctx, wcancel := context.WithTimeout(context.WithoutCancel(ctx), writeTimeout)
+	defer wcancel()
 	if werr := writeReceipt(f.out, r); werr != nil {
 		fmt.Fprintf(stderr, "takeout-receipt: writing the receipt: %v\n", werr)
 		return exitIncomplete
 	}
-	if werr := writeHTML(ctx, f.html, r); werr != nil {
+	if werr := writeHTML(wctx, f.html, r); werr != nil {
 		fmt.Fprintf(stderr, "takeout-receipt: writing the report: %v\n", werr)
 		return exitIncomplete
 	}
@@ -184,7 +189,7 @@ func runCheck(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 			fmt.Fprintf(stderr, "takeout-receipt: writing the shareable copy: %v\n", werr)
 			return exitIncomplete
 		}
-		if werr := writeHTML(ctx, sh, shared); werr != nil {
+		if werr := writeHTML(wctx, sh, shared); werr != nil {
 			fmt.Fprintf(stderr, "takeout-receipt: writing the shareable report: %v\n", werr)
 			return exitIncomplete
 		}
@@ -193,16 +198,8 @@ func runCheck(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 	return exitCode(r.Verdict.Outcome)
 }
 
-// inside reports whether file would land inside dir.
-func inside(file, dir string) bool {
-	f, err1 := filepath.Abs(file)
-	d, err2 := filepath.Abs(dir)
-	if err1 != nil || err2 != nil {
-		return false
-	}
-	rel, err := filepath.Rel(d, f)
-	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
-}
+// writeTimeout bounds writing the outputs once the run is over.
+const writeTimeout = 2 * time.Minute
 
 func usageError(stderr io.Writer, fs *flag.FlagSet, format string, args ...any) int {
 	fmt.Fprintf(stderr, "takeout-receipt check: "+format+"\n\n", args...)

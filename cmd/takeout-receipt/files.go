@@ -15,20 +15,25 @@ import (
 )
 
 // writeAtomic writes through a temporary file, so a failed write leaves nothing behind and an
-// old file is replaced only by a complete one.
-func writeAtomic(path string, write func(io.Writer) error) error {
-	tmp := path + ".tmp"
-	f, err := os.Create(tmp)
+// old file is replaced only by a complete one. The temporary file is a new one that
+// os.CreateTemp made in the destination folder, readable by its owner only: no existing file,
+// and nothing a link points to, is ever opened for writing or removed (review A, F-1).
+func writeAtomic(path string, write func(io.Writer) error) (err error) {
+	f, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+".*.tmp")
 	if err != nil {
 		return err
 	}
+	tmp := f.Name()
+	defer func() {
+		if err != nil {
+			os.Remove(tmp)
+		}
+	}()
 	if err := write(f); err != nil {
 		f.Close()
-		os.Remove(tmp)
 		return err
 	}
 	if err := f.Close(); err != nil {
-		os.Remove(tmp)
 		return err
 	}
 	return os.Rename(tmp, path)
@@ -56,6 +61,8 @@ func shareHTMLPath(out string) string { return stem(out) + ".share.html" }
 const renderUsage = `Usage: takeout-receipt render --in <receipt.json> [--out <report.html>] [--share]
 
 Turns a receipt written earlier (by this or an older version) into the HTML report.
+The counts and the verdict are worked out again from the receipt's rows; a receipt whose
+verdict disagrees with them is refused. The receipt is read whole into memory.
 With --share it first removes names, paths, dates and sizes, like check --share.
 
 `
@@ -89,16 +96,40 @@ func runRender(ctx context.Context, args []string, stdout, stderr io.Writer) int
 			dst = shareHTMLPath(*in)
 		}
 	}
+	same, err := sameFile(dst, *in)
+	msg := ""
+	switch {
+	case err != nil:
+		msg = fmt.Sprintf("cannot tell whether --out is the receipt it reads (--in): %v", err)
+	case same:
+		msg = "--out must not be the receipt it reads (--in)"
+	default:
+		msg = writable(dst)
+	}
+	if msg != "" {
+		fmt.Fprintf(stderr, "takeout-receipt render: %s\n\n", render.Visible(msg))
+		fs.Usage()
+		return exitUsage
+	}
 	f, err := os.Open(*in)
 	if err != nil {
-		fmt.Fprintf(stderr, "takeout-receipt render: %v\n", err)
+		fmt.Fprintf(stderr, "takeout-receipt render: %s\n", render.Visible(err.Error()))
 		return exitIncomplete
 	}
 	r, err := receipt.Decode(f)
 	f.Close()
+	rederived := false
+	if err == nil {
+		// Counts and verdict are taken from the rows, never from what the file claims (review
+		// A, F-15): a receipt whose stored verdict disagrees with its rows is refused.
+		r, rederived, err = receipt.Recheck(r)
+	}
 	if err != nil {
-		fmt.Fprintf(stderr, "takeout-receipt render: %s is not a readable receipt: %v\n", *in, err)
+		fmt.Fprintf(stderr, "takeout-receipt render: %s is not a readable receipt: %s\n", render.Visible(*in), render.Visible(err.Error()))
 		return exitIncomplete
+	}
+	if rederived {
+		fmt.Fprintf(stderr, "takeout-receipt render: %s was written by an older version; its verdict was worked out again under the current rules\n", render.Visible(*in))
 	}
 	if *share {
 		r = receipt.Redact(r)

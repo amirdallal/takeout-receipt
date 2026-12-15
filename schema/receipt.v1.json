@@ -22,12 +22,21 @@
       "if": { "properties": { "run": { "properties": { "redaction": { "const": "share" } } } } },
       "then": {
         "properties": {
+          "run": { "$ref": "#/$defs/run_shared" },
           "source": { "$ref": "#/$defs/source_shared" },
           "target": { "$ref": "#/$defs/target_shared" },
+          "totals": { "$ref": "#/$defs/totals_shared" },
           "items": { "items": { "$ref": "#/$defs/item_shared" } }
         }
       },
-      "else": { "properties": { "items": { "items": { "$ref": "#/$defs/item" } } } }
+      "else": {
+        "properties": {
+          "run": { "$ref": "#/$defs/run_full" },
+          "source": { "$ref": "#/$defs/source_full" },
+          "totals": { "$ref": "#/$defs/totals_full" },
+          "items": { "items": { "$ref": "#/$defs/item" } }
+        }
+      }
     }
   ],
   "$defs": {
@@ -45,13 +54,13 @@
     "run": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["id", "tool", "platform", "started_at", "finished_at", "completed", "redaction", "options"],
+      "required": ["id", "tool", "completed", "redaction", "options"],
       "properties": {
         "id": { "type": "string", "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$" },
         "tool": {
           "type": "object",
           "additionalProperties": false,
-          "required": ["name", "version", "commit"],
+          "required": ["name", "version"],
           "properties": {
             "name": { "const": "takeout-receipt" },
             "version": { "type": "string", "minLength": 1 },
@@ -93,11 +102,25 @@
         }
       }
     },
+    "run_full": {
+      "description": "A full receipt (redaction none) records when, where and with which build it ran.",
+      "required": ["started_at", "finished_at", "platform"],
+      "properties": { "tool": { "required": ["commit"] } }
+    },
+    "run_shared": {
+      "description": "A shareable copy (1.1+) carries no run times, platform or commit, and a fresh id.",
+      "properties": {
+        "started_at": false,
+        "finished_at": false,
+        "platform": false,
+        "tool": { "properties": { "commit": false } }
+      }
+    },
 
     "part": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["number", "size_bytes", "status"],
+      "required": ["number", "status"],
       "properties": {
         "number": { "type": "integer", "minimum": 1 },
         "name": { "type": "string", "minLength": 1, "pattern": "^[^/\\\\]+$" },
@@ -116,14 +139,22 @@
         "parts_count": { "$ref": "#/$defs/count" },
         "parts": { "type": "array", "items": { "$ref": "#/$defs/part" } },
         "entries_total": { "$ref": "#/$defs/count" },
-        "sidecars_total": { "$ref": "#/$defs/count" }
+        "sidecars_total": { "$ref": "#/$defs/count" },
+        "other_series_parts": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1, "pattern": "^[^/\\\\]+$" }
+        }
       }
+    },
+    "source_full": {
+      "properties": { "parts": { "items": { "required": ["size_bytes"] } } }
     },
     "source_shared": {
       "properties": {
         "name": false,
         "export_stamp": false,
-        "parts": { "items": { "properties": { "name": false } } }
+        "other_series_parts": false,
+        "parts": { "items": { "properties": { "name": false, "size_bytes": false } } }
       }
     },
 
@@ -187,7 +218,7 @@
     "totals": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["items", "components", "bytes", "by_status", "by_level", "needs_review", "target_assets_matched"],
+      "required": ["items", "components", "by_status", "by_level", "needs_review", "target_assets_matched"],
       "properties": {
         "items": { "$ref": "#/$defs/count" },
         "components": { "$ref": "#/$defs/count" },
@@ -198,6 +229,8 @@
         "target_assets_matched": { "$ref": "#/$defs/count" }
       }
     },
+    "totals_full": { "required": ["bytes"] },
+    "totals_shared": { "properties": { "bytes": false } },
     "verdict": {
       "type": "object",
       "additionalProperties": false,

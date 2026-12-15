@@ -155,7 +155,7 @@ silently breaking matches against a cache or an older receipt.
 
 ---
 
-The entries below narrow the scope after the gap memo (`docs/research/gap-memo.md`).
+The entries below narrow the scope after the gap memo (`docs/research/gap-memo.md`, kept in the private takeout-receipt-dev repository).
 
 ## D-023 · Plain-folder target only — 2026-12-14 · accepted
 
@@ -185,7 +185,7 @@ video. Prior art: immich-go discussion #250 (strip metadata with exiftool, hash 
 
 ## D-027 · Same-name sidecars are never paired by name when they differ — 2026-12-14 · proposed
 
-Context: in the real export (`docs/research/tkr-01b-real-export.md`, "Same-name pair") the name
+Context: in the real export (`docs/research/tkr-01b-real-export.md` in the private takeout-receipt-dev repository, "Same-name pair") the name
 rule `X(n).ext` ↔ `X.ext.supplemental-metadata(n).json` attached each of two `IMG_0001.jpg`
 sidecars to the other image. Nothing in the spec or codes could say "this metadata may belong to
 another file", and the public promise is that the tool pairs each sidecar correctly.
