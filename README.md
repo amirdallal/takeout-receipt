@@ -17,6 +17,10 @@ You moved your photos out of Google Photos with Google Takeout. This tells you w
 
 ## See it work
 
+![A terminal runs takeout-receipt check on a test export of 21 items. It reports 19 found as the same file, 1 found with changed details and 1 not found, IMG_0107.jpg, and exits with code 2. Then the HTML report it wrote: the not-found photo at the top, and IMG_0112.jpg found under its new name 2023-07-20_19-42-00.jpg](docs/demo.gif)
+
+A run on a test export with one photo left out and one renamed. [How it is made](docs/demo/README.md).
+
 ![The HTML report takeout-receipt wrote for a test export: a red box says some items were not found, a table counts 31 found and 1 not found, and the missing photo img_006.jpg is listed with its place in the export](docs/report-example.png)
 
 This is the report for a test export of 32 items, with one photo left out on purpose. The
