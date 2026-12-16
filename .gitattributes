@@ -2,3 +2,6 @@
 # keep both LF on every checkout, Windows included.
 internal/render/html.tmpl text eol=lf
 internal/render/testdata/*.html text eol=lf
+# The demo recording's script runs in a Linux container.
+docs/demo/record.sh text eol=lf
+docs/demo/demo.tape text eol=lf
