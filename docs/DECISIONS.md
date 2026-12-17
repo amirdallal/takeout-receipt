@@ -298,3 +298,7 @@ accepted under that request; the maintainer may revisit any of them.
   stay additive. (#3)
 - **D-046 · An empty export fails** `archive.has_items`, and `render` re-derives the verdict from
   the rows instead of trusting the stored one. (#3)
+- **D-047 · Schema 1.2 adds the reason code `source_too_large`** (level `none`, status `error`)
+  for an export entry not read because of its declared size (the D-041 expansion ceiling, or a size
+  that does not fit int64), instead of `source_corrupt`, so the report says "too large to check".
+  An additive minor: same derivation rules as 1.1; a 1.1 reader shows it as "other". (#9)
