@@ -1,5 +1,5 @@
 // Package sourcetest writes synthetic Google Takeout exports for tests: zip part sets and
-// unpacked folders, shaped like the real export in docs/research/tkr-01b-real-export.md.
+// unpacked folders, shaped like a real export.
 //
 // Every byte is synthetic (docs/DECISIONS.md D-006). Nothing here comes from a real export or a
 // real photo: file contents are generated text, sidecars are written from the field names the

@@ -2,17 +2,13 @@ package source
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
-	"errors"
-	"io"
 	"path"
 	"sort"
 	"strings"
 )
 
 // Counts are the typed-count buckets: how the files of an export add up to its items, so a
-// person can reconcile the number they read off Google Photos (docs/research/tkr-01b-real-export.md).
+// person can reconcile the number they read off Google Photos (checked against a real export).
 //
 // Two identities always hold:
 //
@@ -210,42 +206,4 @@ func byteGroups(ctx context.Context, media []*loc, digest func(context.Context, 
 		groups = append(groups, []*loc{l})
 	}
 	return groups, nil
-}
-
-func asEntryError(e Entry, err error) *EntryError {
-	var ee *EntryError
-	if errors.As(err, &ee) {
-		return ee
-	}
-	if errors.Is(err, errTooLarge) {
-		return &EntryError{Path: e.Path, Reason: ReasonTooLarge, Err: err}
-	}
-	return &EntryError{Path: e.Path, Reason: ReasonUnreadable, Err: err}
-}
-
-func digestEntry(ctx context.Context, e Entry) (string, error) {
-	rc, err := e.Open()
-	if err != nil {
-		return "", err
-	}
-	defer rc.Close()
-	h := sha256.New()
-	if _, err := io.Copy(h, ctxReader{ctx, rc}); err != nil {
-		return "", err
-	}
-	return hex.EncodeToString(h.Sum(nil)), nil
-}
-
-// ctxReader stops a copy at the next read once ctx is done, so a long entry does not hold a
-// cancelled run (A-19).
-type ctxReader struct {
-	ctx context.Context
-	r   io.Reader
-}
-
-func (c ctxReader) Read(p []byte) (int, error) {
-	if err := c.ctx.Err(); err != nil {
-		return 0, err
-	}
-	return c.r.Read(p)
 }

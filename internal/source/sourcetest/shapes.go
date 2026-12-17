@@ -6,7 +6,7 @@ import (
 )
 
 // Expected buckets of RealShaped, the same as the real export's reconciliation
-// (docs/research/tkr-01b-real-export.md): 42 media − 9 album copies − 1 edited copy = 32 items.
+// (one real export): 42 media − 9 album copies − 1 edited copy = 32 items.
 const (
 	RealEntries       = 85
 	RealMedia         = 42

@@ -2,7 +2,6 @@ package fingerprint
 
 import (
 	"crypto/sha256"
-	"encoding/binary"
 	"hash"
 	"io"
 )
@@ -216,87 +215,5 @@ func (m *movie) container(s *stream, parent box, t *track) error {
 		}
 		t.hasSamples = true
 	}
-	return nil
-}
-
-// header hashes mvhd, tkhd or mdhd with the creation and modification times
-// zeroed, and the transformation matrix zeroed when it is a pure 0/90/180/270
-// degree rotation (rotation is metadata, like the EXIF Orientation tag).
-func (m *movie) header(s *stream, b box) error {
-	p, err := readBody(s, b, 4096)
-	if err != nil {
-		return err
-	}
-	if len(p) < 4 || p[0] > 1 {
-		return errBad
-	}
-	v1 := p[0] == 1
-	tw := 4 // time field width
-	if v1 {
-		tw = 8
-	}
-	if len(p) < 4+2*tw {
-		return errBad
-	}
-	clear(p[4 : 4+2*tw])
-	var mat int
-	switch b.typ {
-	case "mvhd": // timescale, duration, rate, volume, reserved(10), matrix
-		mat = 4 + 2*tw + 4 + tw + 4 + 2 + 10
-	case "tkhd": // track_ID, reserved, duration, reserved(8), layer, alt, volume, reserved
-		mat = 4 + 2*tw + 4 + 4 + tw + 8 + 8
-	}
-	if mat > 0 {
-		if len(p) < mat+36 {
-			return errBad
-		}
-		if isRotation(p[mat : mat+36]) {
-			clear(p[mat : mat+36])
-		}
-	}
-	frame(m.structH, b.typ, int64(len(p)))
-	m.structH.Write(p)
-	return nil
-}
-
-func isRotation(mx []byte) bool {
-	v := func(i int) int32 { return int32(binary.BigEndian.Uint32(mx[4*i:])) }
-	const one = 0x10000
-	if v(2) != 0 || v(5) != 0 || v(8) != 0x40000000 {
-		return false
-	}
-	a, b, c, d := v(0), v(1), v(3), v(4)
-	switch [4]int32{a, b, c, d} {
-	case [4]int32{one, 0, 0, one}, [4]int32{0, one, -one, 0},
-		[4]int32{-one, 0, 0, -one}, [4]int32{0, -one, one, 0}:
-		return true
-	}
-	return false
-}
-
-// dref requires every data reference to be self-contained (sample data in
-// this file, not in another one), then hashes it.
-func (m *movie) dref(s *stream, b box) error {
-	p, err := readBody(s, b, 64<<10)
-	if err != nil {
-		return err
-	}
-	if len(p) < 8 {
-		return errBad
-	}
-	n := int(be32(p[4:8]))
-	q := p[8:]
-	for i := 0; i < n; i++ {
-		if len(q) < 12 {
-			return errBad
-		}
-		size := int(be32(q[:4]))
-		if size < 12 || size > len(q) || q[11]&1 == 0 {
-			return errBad
-		}
-		q = q[size:]
-	}
-	frame(m.structH, b.typ, int64(len(p)))
-	m.structH.Write(p)
 	return nil
 }
