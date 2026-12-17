@@ -17,7 +17,7 @@ import (
 
 // Tests named after the findings of the 2026-12-15 outside audits (review A "A-n", review B
 // "B-n"). Each one failed on 9e0a836 before its fix. The check cases port review A's
-// regression script (reviews/2026-12-15-review-A-regressions.py) for the findings this
+// regression script (kept in the private development repository) for the findings this
 // package owns.
 
 // png1 is a 1x1 RGB PNG whose red channel is red.

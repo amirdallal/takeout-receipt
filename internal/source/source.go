@@ -5,7 +5,7 @@
 // A Source streams Entries (every file in the export). Assemble groups entries into Items, the
 // counting unit of docs/RECEIPT-SPEC.md §4, and counts the typed-count buckets.
 //
-// The layout rules follow one real export (docs/research/tkr-01b-real-export.md); rules that
+// The layout rules follow one real export; rules that
 // export could not confirm (classic and cut-short sidecar names) are fallbacks.
 package source
 

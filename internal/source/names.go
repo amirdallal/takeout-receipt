@@ -13,7 +13,7 @@ import (
 // PartName is a parsed zip part name.
 //
 // Two forms are known: the older "takeout-20261201T101500Z-003.zip" and the series form
-// "takeout-20261214T190939Z-1-001.zip" seen in a real export (docs/research/tkr-01b-real-export.md).
+// "takeout-20261214T190939Z-1-001.zip" seen in a real export.
 type PartName struct {
 	Prefix string // "takeout"
 	Stamp  string // "20261214T190939Z"
@@ -137,8 +137,8 @@ func sameNameBase(name string) (string, int) {
 }
 
 // EditedSuffixes lists the suffixes Google adds to an edited copy's stem, in lower case. English
-// "-edited" is confirmed by the real export (tkr-01b); the others are the ones the gap memo
-// (takeout-receipt-dev docs/research/gap-memo.md, "Edited suffix") cites a public source for: de,
+// "-edited" is confirmed by the real export; the others are the ones a public source was found
+// for in the gap research (kept in a private repository): de,
 // fr, it, nl, pl, ja, ca. Spanish and Portuguese ("-editado") are unconfirmed there and are left
 // out: an unrecognised suffix keeps the copy an item of its own. Changing this list changes
 // RulesVersion.
