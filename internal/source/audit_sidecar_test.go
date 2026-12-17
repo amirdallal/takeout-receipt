@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/amirdallal/takeout-receipt/internal/source"
 	"github.com/amirdallal/takeout-receipt/internal/source/sourcetest"
 )
 
@@ -68,6 +69,19 @@ func TestA14DamagedSidecarCounted(t *testing.T) {
 	inv := assemble(t, openFolder(t, files))
 	if inv.Counts.BadMetadata != 3 {
 		t.Fatalf("bad metadata = %d, want 3: %+v", inv.Counts.BadMetadata, inv.Counts)
+	}
+	// The oversized one is too large, not unreadable (source_too_large).
+	found := false
+	for _, ee := range inv.Errors {
+		if strings.HasSuffix(ee.Path, "/big.jpg.supplemental-metadata.json") {
+			found = true
+			if ee.Reason != source.ReasonTooLarge {
+				t.Errorf("%s: reason %q, want %q", ee.Path, ee.Reason, source.ReasonTooLarge)
+			}
+		}
+	}
+	if !found {
+		t.Errorf("the oversized sidecar is not among the entry errors: %+v", inv.Errors)
 	}
 }
 

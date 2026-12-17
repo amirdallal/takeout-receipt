@@ -74,6 +74,7 @@ var reasonEN = map[string]string{
 	"importer_size_limit":          "Skipped: the file is too large for the importer.",
 	"source_unreadable":            "Could not be read from the export.",
 	"source_corrupt":               "The file in the export is damaged.",
+	"source_too_large":             "Too large to check: the export gives it a size no photo or video comes near.",
 	"target_lookup_failed":         "The folder could not be searched for it.",
 	"run_incomplete":               "Not checked: the check stopped first.",
 	"level_not_available":          "Not checked: this folder cannot be compared this way.",

@@ -101,45 +101,32 @@ func cancelled(err error) bool {
 }
 
 // sourceHasher hashes source entries, each at most once: Assemble asks for the SHA-256 of
-// possible duplicates, and the fingerprint phase reuses those reads. Entries whose part and
-// path are shared with another entry (a zip storing one name twice) are never cached by that
-// key: each is hashed on its own.
+// possible duplicates, and the fingerprint phase reuses those reads. Reads are kept by
+// source.Entry.ID, never by name, so two zip members stored under one name (A-4) are two files,
+// each read once (B-16).
 type sourceHasher struct {
 	ctx  context.Context
 	mu   sync.Mutex
-	done map[string]sums
-	dup  map[string]bool            // entry keys held by more than one entry
+	done map[uint64]sums
 	comp map[*source.Component]sums // what the fingerprint phase read, per component
 }
 
-func newSourceHasher(ctx context.Context, entries []source.Entry) *sourceHasher {
-	h := &sourceHasher{ctx: ctx, done: map[string]sums{}, dup: map[string]bool{}, comp: map[*source.Component]sums{}}
-	seen := map[string]bool{}
-	for _, e := range entries {
-		k := entryKey(e)
-		if seen[k] {
-			h.dup[k] = true
-		}
-		seen[k] = true
-	}
-	return h
+func newSourceHasher(ctx context.Context) *sourceHasher {
+	return &sourceHasher{ctx: ctx, done: map[uint64]sums{}, comp: map[*source.Component]sums{}}
 }
 
-func entryKey(e source.Entry) string { return e.Part + "\x00" + e.Path }
-
 func (h *sourceHasher) get(e source.Entry) sums {
-	k := entryKey(e)
+	id := e.ID()
 	h.mu.Lock()
-	s, ok := h.done[k]
-	dup := h.dup[k]
+	s, ok := h.done[id]
 	h.mu.Unlock()
-	if ok {
+	if ok && id != 0 {
 		return s
 	}
 	s = hashEntry(h.ctx, e)
-	if !dup && !cancelled(s.err) {
+	if id != 0 && !cancelled(s.err) {
 		h.mu.Lock()
-		h.done[k] = s
+		h.done[id] = s
 		h.mu.Unlock()
 	}
 	return s
@@ -169,14 +156,19 @@ func (h *sourceHasher) stillSum(c *source.Component) string {
 // maxJobs.
 func workers(jobs, lanes int) int { return max(0, min(jobs, lanes, maxJobs)) }
 
+// jobCount is --jobs with its default (0: up to 4) applied and maxJobs as its cap.
+func jobCount(jobs int) int {
+	if jobs <= 0 {
+		jobs = min(4, runtime.GOMAXPROCS(0))
+	}
+	return min(jobs, maxJobs)
+}
+
 // fingerprintItems fills every component's digests and content hash. A zip part is read by one
 // worker at a time; parts are read in parallel, and a folder's files are spread over the
 // workers. It returns the read errors by component.
 func (h *sourceHasher) fingerprintItems(ctx context.Context, items []source.Item, jobs int, obs Observer) (map[cref]error, error) {
-	if jobs <= 0 {
-		jobs = min(4, runtime.GOMAXPROCS(0))
-	}
-	jobs = min(jobs, maxJobs)
+	jobs = jobCount(jobs)
 	lanes := map[string][]cref{}
 	var order []string
 	var total, bytesTotal int64

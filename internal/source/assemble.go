@@ -217,6 +217,9 @@ func asEntryError(e Entry, err error) *EntryError {
 	if errors.As(err, &ee) {
 		return ee
 	}
+	if errors.Is(err, errTooLarge) {
+		return &EntryError{Path: e.Path, Reason: ReasonTooLarge, Err: err}
+	}
 	return &EntryError{Path: e.Path, Reason: ReasonUnreadable, Err: err}
 }
 

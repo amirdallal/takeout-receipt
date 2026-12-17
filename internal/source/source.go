@@ -14,6 +14,7 @@ import (
 	"errors"
 	"io"
 	"iter"
+	"sync/atomic"
 	"time"
 )
 
@@ -68,12 +69,21 @@ type Entry struct {
 	ModTime time.Time
 	CRC32   uint32 // from the zip directory; 0 for a folder source
 	open    func() (io.ReadCloser, error)
+	id      uint64
 }
+
+// entryIDs numbers the entries NewEntry builds.
+var entryIDs atomic.Uint64
 
 // NewEntry builds an Entry whose bytes are read by open. Used by Source implementations.
 func NewEntry(part, path string, size int64, mod time.Time, crc uint32, open func() (io.ReadCloser, error)) Entry {
-	return Entry{Part: part, Path: path, Size: size, ModTime: mod, CRC32: crc, open: open}
+	return Entry{Part: part, Path: path, Size: size, ModTime: mod, CRC32: crc, open: open, id: entryIDs.Add(1)}
 }
+
+// ID tells entries apart: every Entry NewEntry builds has its own, and copies keep it, so two
+// zip members stored under one name are two IDs. It is 0 for an Entry built any other way (one
+// that only names a file that could not be read). IDs hold within one process only.
+func (e Entry) ID() uint64 { return e.id }
 
 // Open streams the entry's bytes. Implementations bound the stream to Size (a zip-bomb guard).
 func (e Entry) Open() (io.ReadCloser, error) {
@@ -131,12 +141,15 @@ type ContentSum struct {
 const (
 	ReasonUnreadable = "source_unreadable"
 	ReasonCorrupt    = "source_corrupt"
+	// ReasonTooLarge is an entry not read because of its size: a zip entry whose declared size
+	// does not fit an int64 or passes the expansion ceiling, or a JSON file over 1 MiB.
+	ReasonTooLarge = "source_too_large"
 )
 
 // EntryError is a failure to read one entry. It becomes a receipt row, never a crash.
 type EntryError struct {
 	Path   string // archive-relative
-	Reason string // ReasonUnreadable or ReasonCorrupt
+	Reason string // ReasonUnreadable, ReasonCorrupt or ReasonTooLarge
 	Err    error
 }
 

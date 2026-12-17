@@ -250,10 +250,11 @@ func TestA10SchemaShareFields(t *testing.T) {
 	}
 }
 
-// The schema version moved to 1.1 with the share-mode change.
+// The schema version moved to 1.1 with the share-mode change, and to 1.2 with the reason code
+// source_too_large.
 func TestSchemaVersionIsMinorBump(t *testing.T) {
-	if SchemaVersion != "1.1" {
-		t.Fatalf("SchemaVersion %q, want 1.1", SchemaVersion)
+	if SchemaVersion != "1.2" {
+		t.Fatalf("SchemaVersion %q, want 1.2", SchemaVersion)
 	}
 	r := sampleReceipt()
 	r.Run.StartedAt = time.Time{}

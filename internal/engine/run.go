@@ -40,7 +40,7 @@ func (b *builder) run(ctx context.Context, obs Observer) error {
 		}
 	}
 	b.entries += len(entries)
-	h := newSourceHasher(ctx, entries)
+	h := newSourceHasher(ctx)
 	inv, err := source.Assemble(ctx, entries, source.Options{Digest: h.digest})
 	if err != nil {
 		return err
@@ -80,6 +80,7 @@ func (b *builder) run(ctx context.Context, obs Observer) error {
 	caps := b.tdesc.Capabilities
 	if slices.Contains(caps, target.CapBytes) {
 		in.Fingerprint = tr.fingerprint
+		in.Prefetch = tr.prefetcher(b.cfg.Jobs)
 		in.CaptureTimes = tr.captureTimes
 		if b.tdesc.Kind == folder.Kind { // local: looking at every unmatched file is fine (D-030)
 			in.Scan = tr.scan

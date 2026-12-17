@@ -166,7 +166,7 @@ func (s *zipSource) Entries(ctx context.Context) iter.Seq2[Entry, error] {
 					continue
 				}
 				if err := checkSize(f); err != nil {
-					ee := &EntryError{Path: escapeInvalid(f.Name), Reason: ReasonCorrupt, Err: err}
+					ee := &EntryError{Path: escapeInvalid(f.Name), Reason: ReasonTooLarge, Err: err}
 					if !yield(Entry{Part: p.Name, Path: ee.Path}, ee) {
 						return
 					}

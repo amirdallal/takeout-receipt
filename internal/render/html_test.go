@@ -103,7 +103,7 @@ func TestHTMLContent(t *testing.T) {
 		"Some items were not found",                               // verdict first
 		"cannot see photos or videos that Google left out",        // scope sentence
 		"A zip part is missing: 2 parts found, numbered up to 3.", // fail check before items
-		"Items to look at (5)",
+		"Items to look at (6)",
 		"Not found", "Could not be read", "Partly found", "Not checked", "Please check",
 		"which date and details belong to which of them cannot be told",
 		"the number you entered is 9",
@@ -118,7 +118,7 @@ func TestHTMLContent(t *testing.T) {
 		}
 		at += i
 	}
-	for _, s := range []string{"the motion video (.mov): Not found in the folder.", "Probably the same", "Its edited copy was found too.", "Also in 1 more place in the export", "Edited copies: 1 item has an edited copy"} {
+	for _, s := range []string{"the motion video (.mov): Not found in the folder.", "Probably the same", "Its edited copy was found too.", "Also in 1 more place in the export", "Edited copies: 1 item has an edited copy", "Too large to check: the export gives it a size no photo or video comes near."} {
 		if !strings.Contains(out, s) {
 			t.Errorf("page lacks %q", s)
 		}
