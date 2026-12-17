@@ -44,6 +44,7 @@ func sample(t *testing.T) *receipt.Receipt {
 	lost := comp(receipt.RolePrimary, receipt.StatusLost, receipt.LevelNone, "not_found", hostile, 100)
 	broken := comp(receipt.RolePrimary, receipt.StatusError, receipt.LevelNone, "source_corrupt", "IMG_0005.jpg", 0)
 	pending := comp(receipt.RoleEdited, receipt.StatusNotChecked, receipt.LevelNone, "run_incomplete", "IMG_0006-edited.jpg", 64)
+	tooLarge := comp(receipt.RolePrimary, receipt.StatusError, receipt.LevelNone, "source_too_large", "VID_0007.mp4", 0)
 
 	r := &receipt.Receipt{
 		Format: receipt.Format, SchemaVersion: receipt.SchemaVersion,
@@ -84,6 +85,7 @@ func sample(t *testing.T) *receipt.Receipt {
 			{ID: "i4", Kind: "photo", Albums: []string{"<i>Family</i>"}, Components: []receipt.Component{lost}},
 			{ID: "i5", Kind: "photo", Components: []receipt.Component{broken}},
 			{ID: "i6", Kind: "photo", Components: []receipt.Component{pending}},
+			{ID: "i7", Kind: "video", Components: []receipt.Component{tooLarge}},
 		},
 	}
 	receipt.Derive(r)

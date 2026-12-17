@@ -214,6 +214,9 @@ func (r *run) bucket(size int64, bySize map[int64][]int) *sizeIndex {
 }
 
 func (r *run) exact(order []cref, bySize map[int64][]int, _, _ map[string][]int, reported bool) error {
+	if !reported {
+		r.prefetch(r.exactReads(order, bySize), false)
+	}
 	for _, c := range order {
 		if err := r.ctx.Err(); err != nil {
 			return err
@@ -245,6 +248,7 @@ func (r *run) content(order []cref, _ map[int64][]int, _, byStem map[string][]in
 			want = append(want, c)
 		}
 	}
+	r.prefetch(r.stemReads(want, byStem), false)
 	for _, c := range want { // read the name candidates first, then look every component up
 		if err := r.ctx.Err(); err != nil {
 			return err
@@ -257,6 +261,7 @@ func (r *run) content(order []cref, _ map[int64][]int, _, byStem map[string][]in
 	}
 	scanFailed := -1 // first asset the scan could not read
 	if r.in.Scan != nil && len(want) > 0 {
+		r.prefetch(r.scanReads(), true)
 		for ai := range r.in.Assets {
 			if err := r.ctx.Err(); err != nil {
 				return err

@@ -256,7 +256,10 @@
       "required": ["level", "reason"],
       "properties": {
         "level": { "$ref": "#/$defs/level" },
-        "reason": { "$ref": "#/$defs/code" },
+        "reason": {
+          "description": "A code from docs/RECEIPT-CODES.md section 1; new codes come in minor versions (source_too_large in 1.2), and readers show an unknown one as other.",
+          "$ref": "#/$defs/code"
+        },
         "evidence": {
           "type": "object",
           "additionalProperties": false,

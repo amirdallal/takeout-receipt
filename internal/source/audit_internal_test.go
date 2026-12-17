@@ -81,7 +81,7 @@ func TestA19B11ZipSizeBounds(t *testing.T) {
 			if got := errors.As(err, &ee); got != c.bad {
 				t.Fatalf("entry error = %v, want bad %v", err, c.bad)
 			}
-			if c.bad && (ee.Reason != ReasonCorrupt || e.Path != "Takeout/Google Photos/x.bmp") {
+			if c.bad && (ee.Reason != ReasonTooLarge || e.Path != "Takeout/Google Photos/x.bmp") {
 				t.Errorf("reason %q, path %q", ee.Reason, e.Path)
 			}
 			if !c.bad && e.Size != 1<<20 {

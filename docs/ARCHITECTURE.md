@@ -132,8 +132,11 @@ build if that changes.
   inventory's order (by archive path, not by local-header offset, so the reads are not strictly
   forward on disk). Parallelism is *across* parts, not within one; an extracted folder's files
   are spread over the workers. `--jobs` sets the workers, capped at the number of parts (or
-  folder lanes) and at 64. The target side (exact, content and probable reads) is read by one
-  goroutine. A cancelled run stops at its next read and is never marked completed.
+  folder lanes) and at 64. The target side uses the same number of workers: before each level
+  reads, the matcher hands the engine the files that level will ask for (`match.Input.Prefetch`),
+  the workers read them, and the matcher then takes the kept reads one by one in its own order,
+  so results do not depend on timing. Every export file and every target file is opened once per
+  run (D-029). A cancelled run stops at its next read and is never marked completed.
 * **What stays in memory** is the inventory: one compact record per component (path, size,
   times, fingerprints) — budget ≤ 512 bytes per component, so a 500 000-photo library stays under
   ~ 256 MiB. The fingerprint bytes themselves are not kept beyond the record.
@@ -160,7 +163,7 @@ holding hashes and archive-relative paths only).
 * A worker pool of `min(4, GOMAXPROCS)` by default (`--jobs` overrides) hashes components; one
   part is owned by one worker at a time (sequential I/O, above).
 * Matching starts after the source side is complete; it reads target files only as the levels
-  need them (data flow step 4).
+  need them (data flow step 4), over the same worker limit.
 * Everything takes a `context.Context`; Ctrl-C cancels, workers finish the entry they are on, and
   the CLI writes an *incomplete* receipt (verdict `incomplete`) so the user
   sees what was checked.

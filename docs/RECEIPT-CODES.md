@@ -19,6 +19,7 @@ check detail or capability token is removed), because an unknown value could car
 | `importer_size_limit` | `none` | `skipped` |
 | `source_unreadable` | `none` | `error` |
 | `source_corrupt` | `none` | `error` |
+| `source_too_large` | `none` | `error` — not read because of its size: a zip entry whose declared size does not fit a signed 64-bit integer or passes the expansion ceiling (D-041) (added in 1.2; before, `source_corrupt`) |
 | `target_lookup_failed` | `none` | `error` |
 | `run_incomplete` | `none` | `not_checked` |
 | `level_not_available` | `none` | `not_checked` |

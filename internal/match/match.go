@@ -61,6 +61,11 @@ type Input struct {
 	// still unmatched after the content level is a failed lookup (docs/DECISIONS.md D-030). Nil
 	// keeps the name-stem candidates only (a remote target must not be downloaded whole).
 	Scan func(ctx context.Context, a target.Asset) (Fingerprint, error)
+	// Prefetch, when set, is given the assets a Matcher is about to pass to Fingerprint (scan
+	// false) or Scan (scan true) before it does, so they can be read in parallel and kept. The
+	// Matcher still calls Fingerprint or Scan for each, in its own order, so results never
+	// depend on which read finished first. Nil reads each asset when it is asked for.
+	Prefetch func(ctx context.Context, assets []target.Asset, scan bool)
 	// StillSum returns a component's still-picture sum when it is a Motion Photo JPEG
 	// (fingerprint.Result.Still), else "". Nil when not known.
 	StillSum func(c *source.Component) string

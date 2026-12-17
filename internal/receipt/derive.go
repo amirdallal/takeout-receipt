@@ -21,7 +21,7 @@ type rules int
 
 const (
 	rules10      rules = iota // 1.0: only the deciding component's level asks for review; no empty-export rule
-	rulesCurrent              // 1.1
+	rulesCurrent              // 1.1 and later (1.2 only added a reason code)
 )
 
 func derive(r *Receipt, rs rules) {

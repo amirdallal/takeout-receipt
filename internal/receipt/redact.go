@@ -91,7 +91,7 @@ const (
 var (
 	shareReasons = setOf("same_bytes", "same_media_metadata_differs", "same_name_size_and_time", "not_found",
 		"target_asset_already_claimed", "importer_unsupported_type", "importer_size_limit", "source_unreadable",
-		"source_corrupt", "target_lookup_failed", "run_incomplete", "level_not_available")
+		"source_corrupt", "source_too_large", "target_lookup_failed", "run_incomplete", "level_not_available")
 	shareChecks = setOf("archive.parts_sequence", "archive.parts_readable", "archive.orphan_sidecars",
 		"archive.sidecar_pairing", "archive.user_count", "archive.other_series", "archive.metadata_readable",
 		"archive.live_pairing", "archive.photos_scope", CheckHasItems, "run.target_reachable", "run.completed")

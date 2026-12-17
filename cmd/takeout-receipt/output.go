@@ -174,6 +174,10 @@ func checkText(c receipt.Check) string {
 	return render.Visible(fmt.Sprintf("%s: %s", c.ID, c.Status))
 }
 
+// reasonTooLarge is the reason of an export file not read because of its size
+// (docs/RECEIPT-CODES.md §1).
+const reasonTooLarge = "source_too_large"
+
 // missing lists the files to look at by their path in the export: not found, not readable,
 // skipped, or only probably found. Every untrusted value goes through render.Visible, so a name
 // cannot add lines or send control sequences to the terminal (review A, F-20).
@@ -192,6 +196,8 @@ func missing(w io.Writer, items []receipt.Item) {
 			switch {
 			case c.Status == receipt.StatusLost:
 				lines = append(lines, "not found:        "+p)
+			case c.Status == receipt.StatusError && c.Match.Reason == reasonTooLarge:
+				lines = append(lines, "too large to check: "+p)
 			case c.Status == receipt.StatusError:
 				if t := c.Match.Target; t != nil && t.Path != "" {
 					why += "; in your folder: " + render.Visible(t.Path)

@@ -12,8 +12,9 @@ import "time"
 const Format = "takeout-receipt"
 
 // SchemaVersion is the MAJOR.MINOR schema version this package writes. 1.1 gave shareable
-// copies their own shape (no run times, platform, commit or sizes; docs/RECEIPT-SPEC.md §9).
-const SchemaVersion = "1.1"
+// copies their own shape (no run times, platform, commit or sizes; docs/RECEIPT-SPEC.md §9);
+// 1.2 added the reason code source_too_large (docs/RECEIPT-SPEC.md §10).
+const SchemaVersion = "1.2"
 
 // Receipt is one complete receipt. Items is declared last so it is encoded as the last key,
 // which lets readers stream rows.
