@@ -222,4 +222,5 @@ checked against saved copies and with hostile file names.
 
 Part of [Amir Dallal's open-source work](https://github.com/amirdallal). Also:
 [checked-skills](https://github.com/amirdallal/checked-skills) ·
+[scar-checks](https://github.com/amirdallal/scar-checks) ·
 [webmcp-parity](https://github.com/amirdallal/webmcp-parity)
