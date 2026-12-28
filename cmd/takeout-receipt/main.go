@@ -103,7 +103,7 @@ func runCheck(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 	var f checkFlags
 	fs.StringVar(&f.takeout, "takeout", "", "one Takeout zip part (the others are found next to it) or the unpacked Takeout folder")
 	fs.StringVar(&f.target, "target", "", "the folder the photos were copied to")
-	fs.Int64Var(&f.expect, "expect", -1, "the number of items you counted in Google Photos, to compare with the export")
+	fs.Int64Var(&f.expect, "expect", 0, "the number of items you counted in Google Photos, to compare with the export")
 	fs.StringVar(&f.out, "out", "takeout-receipt.json", "where to write the receipt (JSON)")
 	fs.StringVar(&f.html, "html", "", "where to write the report to open in a browser (default: next to --out, .html)")
 	fs.BoolVar(&f.share, "share", false, "also write a shareable copy (<out>.share.json and .share.html) with no names, paths, dates or sizes")
@@ -131,7 +131,7 @@ func runCheck(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 		return usageError(stderr, fs, "--out must name a file")
 	case f.jobs < 0 || f.tolerance < 0:
 		return usageError(stderr, fs, "--jobs and --time-tolerance cannot be negative")
-	case f.expect < -1:
+	case f.expect < 0:
 		return usageError(stderr, fs, "--expect cannot be negative")
 	}
 	if _, ok := importer.Lookup(f.importer); !ok {
@@ -151,9 +151,12 @@ func runCheck(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 		TakeoutPath: f.takeout, Target: engine.FolderTarget(f.target), Importer: f.importer,
 		Jobs: f.jobs, ProbableToleranceSeconds: f.tolerance,
 	}
-	if f.expect >= 0 {
-		cfg.UserCount = &f.expect
-	}
+	// A count of zero is meaningful; only an omitted flag skips the count check.
+	fs.Visit(func(opt *flag.Flag) {
+		if opt.Name == "expect" {
+			cfg.UserCount = &f.expect
+		}
+	})
 
 	p := newProgress(stderr)
 	if plan, err := engine.Preflight(ctx, cfg); err == nil {

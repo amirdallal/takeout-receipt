@@ -36,6 +36,7 @@ func TestCommands(t *testing.T) {
 		{"check no target", []string{"check", "--takeout", "x.zip"}, exitUsage, "", "--target is required"},
 		{"bad importer", []string{"check", "--takeout", "x.zip", "--target", tgt, "--importer", "nope"}, exitUsage, "", "unknown --importer"},
 		{"negative expect", []string{"check", "--takeout", "x.zip", "--target", tgt, "--expect", "-5"}, exitUsage, "", "--expect"},
+		{"minus one is not an omitted count", []string{"check", "--takeout", "x.zip", "--target", tgt, "--expect", "-1"}, exitUsage, "", "--expect"},
 		{"out inside target", []string{"check", "--takeout", "x.zip", "--target", tgt, "--out", filepath.Join(tgt, "r.json")}, exitUsage, "", "never writes there"},
 		{"html inside target", []string{"check", "--takeout", "x.zip", "--target", tgt, "--html", filepath.Join(tgt, "r.html")}, exitUsage, "", "never writes there"},
 		{"html same as out", []string{"check", "--takeout", "x.zip", "--target", tgt, "--out", "r.json", "--html", "r.json"}, exitUsage, "", "different files"},
