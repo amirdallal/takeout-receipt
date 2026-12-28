@@ -19,7 +19,7 @@ func (b *builder) run(ctx context.Context, obs Observer) error {
 	emit(obs, PhaseStarted{PhaseDiscover})
 	src, err := source.Open(ctx, b.cfg.TakeoutPath)
 	if err != nil {
-		return err
+		return notStarted(err)
 	}
 	defer src.Close()
 	b.opened, b.desc, b.parts = true, src.Describe(), src.Parts()
@@ -50,7 +50,7 @@ func (b *builder) run(ctx context.Context, obs Observer) error {
 	b.tried = true
 	tgt, err := openTarget(ctx, b.cfg.Target)
 	if err != nil {
-		return err
+		return notStarted(err)
 	}
 	defer tgt.Close()
 	b.tdesc = tgt.Describe()

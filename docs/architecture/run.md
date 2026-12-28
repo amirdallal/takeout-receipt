@@ -100,13 +100,18 @@ holding hashes and archive-relative paths only).
 
 ## Error model
 
-Three classes, each with a defined landing place:
+Four classes, each with a defined landing place:
 
 | Class | Example | Where it lands |
 |---|---|---|
 | **Per-entry** | a corrupt zip entry, a file that cannot be read, a target file that cannot be read | a receipt row with `status: "error"` and a reason code; the run continues |
 | **Per-check** | a missing numbered zip part, sidecars with no media | a check with `status: "fail"`/`"warn"`; the run continues |
-| **Fatal to the run** | no Takeout found at the path, target folder unreadable, cancellation | the engine returns a partial receipt **and** an error; the CLI writes the receipt with verdict `incomplete` and exits non-zero |
+| **Never started** | no Takeout found at the path, target folder missing or unreadable | the engine returns an empty receipt **and** an `*engine.NotStartedError`; the CLI writes no file, so an earlier receipt and report stay as they were, says so on stderr and exits 3 |
+| **Fatal to the run** | cancellation, a target folder that disappears during the run | the engine returns a partial receipt **and** an error; the CLI writes the receipt with verdict `incomplete` and exits 3 |
+
+A run has started once the export and the target folder have both been opened. Opening a folder
+includes listing its top level, so one that cannot be read is refused before the export is
+fingerprinted. Cancellation is always the second kind, however early it comes.
 
 Errors are values. Packages return wrapped errors with `%w`; sentinel errors and typed errors
 (`*source.EntryError`, `*target.AccessError`) carry the reason code that ends up in the receipt.

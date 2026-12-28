@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"errors"
+	"os"
 	"strconv"
 	"strings"
 	"testing"
@@ -176,24 +177,49 @@ func TestMissingMiddlePart(t *testing.T) {
 	}
 }
 
-// A fatal error still gives a valid, incomplete receipt.
+// onPhase calls do when phase starts.
+type onPhase struct {
+	phase Phase
+	do    func()
+}
+
+func (o onPhase) Event(e Event) {
+	if p, ok := e.(PhaseStarted); ok && p.Phase == o.phase {
+		o.do()
+	}
+}
+
+// A fatal error still gives a valid, incomplete receipt. Only an input that could not be opened
+// is marked as a run that never started.
 func TestFatalErrorsGiveIncompleteReceipts(t *testing.T) {
 	files := clean()
 	z := zips(t, files, 1)
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
+	gone := targetOf(t, files, nil)
 	for name, tc := range map[string]struct {
 		ctx             context.Context
 		takeout, target string
+		obs             Observer
+		notStarted      bool
 	}{
-		"no target":  {context.Background(), z, t.TempDir() + "/missing"},
-		"no takeout": {context.Background(), t.TempDir() + "/nothing.zip", targetOf(t, files, nil)},
-		"cancelled":  {ctx, z, targetOf(t, files, nil)},
+		"no target":  {context.Background(), z, t.TempDir() + "/missing", nil, true},
+		"no takeout": {context.Background(), t.TempDir() + "/nothing.zip", targetOf(t, files, nil), nil, true},
+		"cancelled":  {ctx, z, targetOf(t, files, nil), nil, false},
+		"target gone after the start": {context.Background(), z, gone, onPhase{PhaseFingerprint, func() {
+			if err := os.RemoveAll(gone); err != nil {
+				t.Error(err)
+			}
+		}}, false},
 	} {
 		t.Run(name, func(t *testing.T) {
-			r, err := Run(tc.ctx, Config{TakeoutPath: tc.takeout, Target: FolderTarget(tc.target)}, nil)
+			r, err := Run(tc.ctx, Config{TakeoutPath: tc.takeout, Target: FolderTarget(tc.target)}, tc.obs)
 			if err == nil || r == nil {
 				t.Fatalf("err %v, receipt %v", err, r != nil)
+			}
+			var ns *NotStartedError
+			if got := errors.As(err, &ns); got != tc.notStarted {
+				t.Errorf("not started = %v, want %v (%v)", got, tc.notStarted, err)
 			}
 			encodes(t, r)
 			if r.Verdict.Outcome != receipt.OutcomeIncomplete || r.Run.Completed {

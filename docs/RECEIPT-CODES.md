@@ -64,7 +64,7 @@ is handled by falling back to other evidence, or `level_not_available`.
 | 0 | `all_accounted_for`: every item found, no item needs review, no check is `warn` or `fail`, and the export has at least one item |
 | 1 | `review_needed`: nothing lost, but an item needs review or a check is `warn` |
 | 2 | `items_missing`: an item is lost or unreadable, a check is `fail`, or the export has no item |
-| 3 | `incomplete` (including fatal errors, for which an incomplete receipt is still written when possible); also `render` given an unreadable receipt or one whose verdict disagrees with its rows |
+| 3 | `incomplete`: the run was stopped or failed after it started, and an incomplete receipt is still written when possible; or the export or the target folder could not be opened, and no file is written or replaced; also `render` given an unreadable receipt or one whose verdict disagrees with its rows |
 | 64 | usage error, no receipt written: bad flags; an output inside the `--takeout` folder or the `--target` folder, equal to a zip file of the export or to `render --in`, or two outputs that are one file; an unpacked export and target that are the same folder or one inside the other (all compared after resolving links, junctions and case) |
 
 ## 5. Wording rules for human-facing renderers
