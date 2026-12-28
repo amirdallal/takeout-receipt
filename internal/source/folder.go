@@ -14,6 +14,10 @@ import (
 // file: the walk never follows one, so it cannot lead outside the folder.
 var errNotRegular = errors.New("not a regular file")
 
+// ErrFolderOfParts is returned by Open for a folder that holds the zip parts themselves. Read as
+// an unpacked export, every zip would count as an item that is missing from the target.
+var ErrFolderOfParts = errors.New("this folder holds the Takeout zip parts")
+
 type folderSource struct {
 	root string
 	desc Description
@@ -96,4 +100,19 @@ func folderEntry(full, rel string, fi fs.FileInfo) Entry {
 		}
 		return &boundedReader{rc: f, left: size, path: rel, reason: ReasonUnreadable}, nil
 	})
+}
+
+// partIn returns the name of the first Takeout zip part directly in dir, or "". A folder that
+// cannot be listed returns "": the walk reports that failure.
+func partIn(dir string) string {
+	des, err := os.ReadDir(dir)
+	if err != nil {
+		return ""
+	}
+	for _, de := range des {
+		if _, ok := ParsePartName(de.Name()); ok && !de.IsDir() {
+			return de.Name()
+		}
+	}
+	return ""
 }
