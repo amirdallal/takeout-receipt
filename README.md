@@ -34,21 +34,44 @@ Install it with Go 1.27 or later:
 go install github.com/amirdallal/takeout-receipt/cmd/takeout-receipt@latest
 ```
 
-Or download it from the [Releases page](https://github.com/amirdallal/takeout-receipt/releases)
-and check it against `checksums.txt` there.
+If your terminal then can't find `takeout-receipt`, add Go's `bin` folder to your PATH. It is
+inside the folder that `go env GOPATH` prints.
+
+Or, without Go, download one file from the
+[Releases page](https://github.com/amirdallal/takeout-receipt/releases):
+
+| Your computer | File name ends in |
+|---|---|
+| Windows | `windows_amd64.exe` |
+| Mac with an Apple chip | `darwin_arm64` |
+| Mac with an Intel chip | `darwin_amd64` |
+| Linux | `linux_amd64` |
+
+1. Check it against its line in `checksums.txt` on the same page. This prints the number to compare:
+   `Get-FileHash <file>` in PowerShell, `shasum -a 256 <file>` on a Mac, `sha256sum <file>` on
+   Linux. Capital or small letters don't matter.
+2. Rename it to `takeout-receipt`, or `takeout-receipt.exe` on Windows, and put it in the folder
+   with your zip parts.
+3. On a Mac or Linux, open a terminal in that folder and run `chmod +x takeout-receipt` once.
+4. Where this page says `takeout-receipt`, type `./takeout-receipt`, or `.\takeout-receipt` in
+   PowerShell.
+
+The files aren't signed, so Windows or macOS may warn you or block the first run.
 
 Then:
 
 1. Export your photos at [takeout.google.com](https://takeout.google.com): pick Google Photos and
    the `.zip` format. Write down how many items Google Photos shows you, if it does.
 2. Download every zip part (`takeout-…-001.zip`, `-002.zip`, …) into one folder. Don't unpack them.
-3. Run the check against the folder your photos went to:
+3. Open a terminal in that folder and run the check against the folder your photos went to. Put in
+   your own zip name, photo folder and number:
 
    ```sh
    takeout-receipt check --takeout takeout-20261214T190939Z-1-001.zip --target "My Photos" --expect 32
    ```
 
-   Point it at any one part - it finds the others. An unpacked export folder works too.
+   Point it at any one part, not at the folder they are in - it finds the others. An unpacked
+   export folder works too. Keep the quotes if a name has a space in it.
    `--expect` is the number from step 1, and it is optional.
 
 You get a summary in the terminal and two files in the folder you ran it from:
