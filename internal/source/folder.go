@@ -102,17 +102,17 @@ func folderEntry(full, rel string, fi fs.FileInfo) Entry {
 	})
 }
 
-// partIn returns the name of the first Takeout zip part directly in dir, or "". A folder that
-// cannot be listed returns "": the walk reports that failure.
-func partIn(dir string) string {
+// partIn returns the name of the first Takeout zip part directly in dir, or "". It fails when
+// dir cannot be listed.
+func partIn(dir string) (string, error) {
 	des, err := os.ReadDir(dir)
 	if err != nil {
-		return ""
+		return "", err
 	}
 	for _, de := range des {
 		if _, ok := ParsePartName(de.Name()); ok && !de.IsDir() {
-			return de.Name()
+			return de.Name(), nil
 		}
 	}
-	return ""
+	return "", nil
 }

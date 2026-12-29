@@ -168,6 +168,13 @@ func runCheck(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 		// Engine errors can quote names from the export: show their control characters.
 		fmt.Fprintf(stderr, "takeout-receipt: %s\n", render.Visible(err.Error()))
 	}
+	// A run that never opened its inputs has nothing to report: a typing slip in a path must not
+	// replace the report of an earlier good run.
+	var ns *engine.NotStartedError
+	if errors.As(err, &ns) {
+		fmt.Fprintf(stderr, "takeout-receipt: %s\n", notStartedNote)
+		return exitIncomplete
+	}
 	if r == nil {
 		return exitIncomplete
 	}
@@ -203,6 +210,9 @@ func runCheck(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 
 // writeTimeout bounds writing the outputs once the run is over.
 const writeTimeout = 2 * time.Minute
+
+// notStartedNote is the stderr line for a run that could not open the export or the target.
+const notStartedNote = "nothing was checked, so nothing was written; any earlier receipt and report are unchanged"
 
 func usageError(stderr io.Writer, fs *flag.FlagSet, format string, args ...any) int {
 	fmt.Fprintf(stderr, "takeout-receipt check: "+format+"\n\n", args...)

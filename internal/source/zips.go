@@ -24,7 +24,11 @@ func Open(ctx context.Context, path string) (Source, error) {
 		return nil, fmt.Errorf("source: %w", err)
 	}
 	if fi.IsDir() {
-		if part := partIn(path); part != "" {
+		part, err := partIn(path)
+		if err != nil {
+			return nil, fmt.Errorf("source: %w", err)
+		}
+		if part != "" {
 			return nil, fmt.Errorf("source: %w: give one of them, such as %q, or a folder with only the unpacked export in it", ErrFolderOfParts, part)
 		}
 		return openFolder(path)

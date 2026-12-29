@@ -102,6 +102,21 @@ const WarnTargetPartial = "target_listing_partial"
 // ErrConfig wraps a configuration the engine cannot run with (no receipt is produced).
 var ErrConfig = errors.New("engine: bad configuration")
 
+// NotStartedError wraps the error of a run that could not open the export or the target, so it
+// checked nothing. A cancelled run never returns one. Its text is the wrapped error's.
+type NotStartedError struct{ Err error }
+
+func (e *NotStartedError) Error() string { return e.Err.Error() }
+func (e *NotStartedError) Unwrap() error { return e.Err }
+
+// notStarted marks an error from opening an input, unless opening was only interrupted.
+func notStarted(err error) error {
+	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		return err
+	}
+	return &NotStartedError{Err: err}
+}
+
 // Preflight runs the fast check before a long run: parts and gaps, entries and bytes to hash,
 // and whether the target can be opened. It reads zip directories and folder listings only.
 func Preflight(ctx context.Context, cfg Config) (*Plan, error) {
@@ -134,7 +149,8 @@ func Preflight(ctx context.Context, cfg Config) (*Plan, error) {
 }
 
 // Run performs the check and returns the full (never redacted) receipt with totals and verdict
-// derived. On a fatal error or cancellation it returns an incomplete receipt and the error. A
+// derived. On a fatal error or cancellation it returns an incomplete receipt and the error; the
+// error is a *NotStartedError when the export or the target could not be opened. A
 // configuration error returns no receipt and an error wrapping ErrConfig. obs may be nil.
 func Run(ctx context.Context, cfg Config, obs Observer) (*receipt.Receipt, error) {
 	prof, ok := importer.Lookup(cfg.Importer)

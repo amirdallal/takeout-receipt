@@ -82,6 +82,10 @@ func (Factory) Open(_ context.Context, v target.Values) (target.Target, error) {
 		// walk's first Lstat follow it.
 		walk = abs + string(filepath.Separator)
 	}
+	// A folder that cannot be listed is refused now, not after the whole export has been read.
+	if _, err := os.ReadDir(walk); err != nil {
+		return nil, &target.AccessError{Reason: ReasonUnreadable, Err: err}
+	}
 	return &Folder{root: abs, walk: walk, files: map[string]listed{}}, nil
 }
 
