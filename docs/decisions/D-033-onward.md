@@ -1,4 +1,4 @@
-# Decisions D-033 to D-047 (2026-12-15 to 2026-12-17)
+# Decisions from D-033 (2026-12-15 onward)
 
 Part of the [decision log](../DECISIONS.md). Entries are never edited or deleted.
 
@@ -49,3 +49,10 @@ accepted under that request; the maintainer may revisit any of them.
   for an export entry not read because of its declared size (the D-041 expansion ceiling, or a size
   that does not fit int64), instead of `source_corrupt`, so the report says "too large to check".
   An additive minor: same derivation rules as 1.1; a 1.1 reader shows it as "other". (#9)
+
+## D-048 · A run that never started writes nothing — 2026-12-28 · accepted
+
+When the export or the target folder cannot be opened, `check` writes no receipt, report or share
+copy, whether or not earlier ones exist, says so on stderr and exits 3. A run that is cancelled, or
+fails after both were opened, still writes its `incomplete` receipt. A folder that cannot be listed
+counts as not opened. (#15)
