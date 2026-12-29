@@ -14,4 +14,4 @@ here.
 |---|---|---|
 | D-001 to D-020 | 2026-12-14 | [decisions/D-001-to-D-020.md](decisions/D-001-to-D-020.md) |
 | D-021 to D-032 | 2026-12-14 | [decisions/D-021-to-D-032.md](decisions/D-021-to-D-032.md) |
-| D-033 to D-047 | 2026-12-15 to 2026-12-17 | [decisions/D-033-to-D-047.md](decisions/D-033-to-D-047.md) |
+| D-033 onward | from 2026-12-15 | [decisions/D-033-onward.md](decisions/D-033-onward.md) |
